@@ -1,0 +1,9 @@
+{
+  "name": "Otok Naseljencev – Igra",
+  "short_name": "Otok Naseljencev",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A0D12",
+  "theme_color": "#0A0D12"
+}

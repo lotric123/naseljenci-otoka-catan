@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="sl">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0A0D12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Otok Naseljencev – Igra</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+
+<body>
+  <div id="app" class="app-shell">
+    <!-- Zaslon za povezavo in čakalnico -->
+    <section id="connect-view" class="view">
+      <header class="brand-header brand-header-row">
+        <div>
+          <h1 class="brand-title">Otok Naseljencev</h1>
+          <p class="brand-subtitle">Osebni kontrolnik igralca</p>
+        </div>
+        <button id="open-rules-connect-btn" class="btn btn-outline btn-sm" type="button">Navodila</button>
+      </header>
+
+      <div id="join-card" class="card">
+        <label class="field-label" for="player-name-input">Tvoje ime</label>
+        <input id="player-name-input" class="text-input" type="text" maxlength="20" placeholder="Vnesi ime…"
+          autocomplete="nickname" />
+
+        <div class="field-label spacer-top">Želena barva</div>
+        <div id="color-chips" class="chip-row"></div>
+
+        <button id="join-btn" class="btn btn-primary btn-block spacer-top">Vstopi v igro</button>
+        <p id="connect-status" class="status-text"></p>
+      </div>
+
+      <div id="lobby-card" class="card hidden">
+        <h2 class="card-title success-text">Povezan v čakalnico</h2>
+        <p class="muted-text">Čakam, da gostitelj na tablici začne igro…</p>
+        <div id="lobby-players" class="lobby-list"></div>
+        <button id="leave-lobby-btn" class="btn btn-outline btn-block spacer-top">Zapusti mizo</button>
+      </div>
+    </section>
+
+    <!-- Glavni kontrolnik med igro -->
+    <section id="controller-view" class="view hidden">
+      <div id="player-header" class="card header-card">
+        <div class="header-top">
+          <div class="player-identity">
+            <span id="hdr-color-dot" class="color-dot"></span>
+            <div>
+              <div id="hdr-name" class="player-name">Igralec</div>
+              <div id="hdr-conn" class="conn-badge hidden"></div>
+            </div>
+          </div>
+          <div class="header-actions">
+            <button id="open-rules-game-btn" class="icon-pill" type="button" title="Navodila igre">?</button>
+            <button id="sound-toggle-btn" class="icon-pill" type="button" title="Zvok">🔊</button>
+            <div id="hdr-turn-pill" class="turn-pill">-</div>
+          </div>
+        </div>
+        <div class="stats-row">
+          <div class="stat-item">
+            <span class="stat-label">Točke zmage</span>
+            <span id="stat-vp" class="stat-value">0 / 10</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Vitezi</span>
+            <span id="stat-knights" class="stat-value">0</span>
+          </div>
+          <div id="stat-bonuses" class="bonus-tags"></div>
+        </div>
+      </div>
+
+      <div id="phase-banner" class="banner">
+        <div class="banner-text">
+          <div id="phase-title" class="banner-title"></div>
+          <div id="phase-hint" class="banner-hint"></div>
+        </div>
+        <button id="cancel-intent-btn" class="btn btn-text hidden">Prekliči izbiro</button>
+      </div>
+
+      <div class="section-heading">Tvoje surovine (<span id="res-total">0</span>)</div>
+      <div id="resource-grid" class="resource-grid"></div>
+
+      <div id="action-card" class="card hidden">
+        <div class="card-title">Akcije na potezi</div>
+        <button id="roll-dice-btn" class="btn btn-primary btn-block btn-lg hidden">Vrzi kocki</button>
+
+        <div id="main-phase-actions" class="hidden">
+          <div class="muted-text small-label">Gradnja (ob kliku označi mesta na tablici)</div>
+          <div class="build-grid">
+            <button class="build-btn" data-intent="ROAD" id="btn-build-road">
+              <span class="build-name">Cesta</span>
+              <span class="build-cost">1 Les, 1 Glina</span>
+            </button>
+            <button class="build-btn" data-intent="SETTLEMENT" id="btn-build-settlement">
+              <span class="build-name">Naselje</span>
+              <span class="build-cost">1 Les, 1 Glina, 1 Volna, 1 Žito</span>
+            </button>
+            <button class="build-btn" data-intent="CITY" id="btn-build-city">
+              <span class="build-name">Mesto</span>
+              <span class="build-cost">2 Žito, 3 Ruda</span>
+            </button>
+            <button class="build-btn" id="btn-buy-dev">
+              <span class="build-name">Razvojna karta</span>
+              <span class="build-cost" id="dev-cost-label">1 Volna, 1 Žito, 1 Ruda</span>
+            </button>
+          </div>
+          <div class="divider"></div>
+          <div class="split-row">
+            <button id="open-trade-btn" class="btn btn-outline">Trgovanje</button>
+            <button id="cancel-trade-btn" class="btn btn-outline hidden">Prekliči ponudbo</button>
+            <button id="end-turn-btn" class="btn btn-green">Končaj krog</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-heading">Razvojne karte (<span id="dev-count">0</span>)</div>
+      <div id="dev-cards-list" class="dev-list"></div>
+    </section>
+  </div>
+
+  <!-- Modal: Odlaganje kart ob 7 -->
+  <div id="discard-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3 class="modal-title">Vržena je bila 7 – odloži karte</h3>
+      <p id="discard-subtitle" class="muted-text"></p>
+      <div id="discard-rows" class="modal-body"></div>
+      <div class="modal-actions">
+        <button id="confirm-discard-btn" class="btn btn-primary btn-block" disabled>Potrdi odlaganje</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Prejeta trgovinska ponudba -->
+  <div id="incoming-trade-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3 id="incoming-trade-title" class="modal-title">Trgovinska ponudba</h3>
+      <div class="modal-body">
+        <div class="trade-dir green-text">Ponudnik daje:</div>
+        <div id="incoming-offer-text" class="trade-summary"></div>
+        <div class="trade-dir amber-text spacer-top">Ponudnik zahteva:</div>
+        <div id="incoming-request-text" class="trade-summary"></div>
+        <p id="incoming-trade-warn" class="error-inline hidden">Nimaš dovolj zahtevanih surovin za sprejem.</p>
+      </div>
+      <div class="modal-actions split-row">
+        <button id="decline-trade-btn" class="btn btn-outline">Zavrni</button>
+        <button id="accept-trade-btn" class="btn btn-primary">Sprejmi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Trgovanje (Banka / Soigralci) -->
+  <div id="trade-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3 class="modal-title">Trgovanje</h3>
+      <div class="tabs">
+        <button id="tab-bank-btn" class="tab-btn active">Banka</button>
+        <button id="tab-players-btn" class="tab-btn">Soigralci</button>
+      </div>
+      <div id="tab-bank-pane" class="modal-body">
+        <div id="bank-give-label" class="small-label">Daj:</div>
+        <div id="bank-give-chips" class="chip-row"></div>
+        <div class="small-label spacer-top">Prejmi (1x):</div>
+        <div id="bank-get-chips" class="chip-row"></div>
+        <button id="confirm-bank-trade-btn" class="btn btn-primary btn-block spacer-top"></button>
+      </div>
+      <div id="tab-players-pane" class="modal-body hidden">
+        <div class="small-label green-text">Ponudiš:</div>
+        <div id="trade-offer-rows"></div>
+        <div class="small-label amber-text spacer-top">Zahtevaš:</div>
+        <div id="trade-request-rows"></div>
+        <button id="send-trade-btn" class="btn btn-primary btn-block spacer-top" disabled>Pošlji ponudbo
+          soigralcem</button>
+      </div>
+      <div class="modal-actions">
+        <button id="close-trade-btn" class="btn btn-text btn-block">Zapri</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Izbira surovin za razvojno karto -->
+  <div id="dev-picker-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3 id="dev-picker-title" class="modal-title"></h3>
+      <div class="modal-body">
+        <div id="dev-picker-label1" class="small-label"></div>
+        <div id="dev-picker-chips1" class="chip-row"></div>
+        <div id="dev-picker-group2" class="hidden">
+          <div class="small-label spacer-top">Izberi 2. surovino:</div>
+          <div id="dev-picker-chips2" class="chip-row"></div>
+        </div>
+      </div>
+      <div class="modal-actions split-row">
+        <button id="dev-picker-cancel" class="btn btn-outline">Prekliči</button>
+        <button id="dev-picker-confirm" class="btn btn-primary">Odigraj</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Konec igre -->
+  <div id="victory-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3 class="modal-title">Konec igre!</h3>
+      <div class="modal-body">
+        <p id="victory-headline" class="victory-headline"></p>
+        <p id="victory-vp" class="muted-text"></p>
+      </div>
+      <div class="modal-actions">
+        <button id="victory-back-btn" class="btn btn-primary btn-block">Nazaj na začetek</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Navodila igre -->
+  <div id="rules-modal" class="modal-backdrop hidden">
+    <div class="modal modal-wide">
+      <h3 class="modal-title">Navodila in pravila igre</h3>
+      <div class="modal-body rules-body">
+        <div class="rules-section">
+          <div class="rules-heading">1. Cilj igre (10 točk zmage)</div>
+          <ul class="rules-list">
+            <li>Zmaga igralec, ki na svojem krogu prvi doseže <strong>10 ali več točk zmage (TZ)</strong>.</li>
+            <li>Naselje = <strong>1 TZ</strong> &nbsp;|&nbsp; Mesto = <strong>2 TZ</strong>.</li>
+            <li><strong>Najdaljša cesta</strong> (vsaj 5 neprekinjenih cest) = <strong>+2 TZ</strong>. Nasprotnikovo
+              naselje vmes cesto prekine.</li>
+            <li><strong>Največja vojska</strong> (vsaj 3 odigrani Vitezi) = <strong>+2 TZ</strong>.</li>
+            <li>Karta <em>Točka zmage</em> prinese <strong>+1 skrito TZ</strong> takoj ob nakupu.</li>
+          </ul>
+        </div>
+
+        <div class="rules-section">
+          <div class="rules-heading">2. Povezava in potek na telefonu</div>
+          <ul class="rules-list">
+            <li>Na tablici je skupna plošča, na tvojem telefonu pa so zasebne surovine, razvojne karte in ukazi.</li>
+            <li>Ko je na vrsti tvoj krog, izbereš akcijo na telefonu; za gradnjo ali premik roparja nato <strong>tapneš
+                označeno mesto na tablici</strong>.</li>
+            <li>Če se ti izprazni baterija, lahko poteze odigraš tudi neposredno na tablici (<em>Igraj na tablici</em>).
+            </li>
+          </ul>
+        </div>
+
+        <div class="rules-section">
+          <div class="rules-heading">3. Začetna postavitev</div>
+          <ul class="rules-list">
+            <li>Vsak igralec postavi <strong>2 naselji</strong> in ob vsakem <strong>1 cesto</strong> (1. krog naprej,
+              2. krog v obratnem vrstnem redu).</li>
+            <li>Ob postavitvi <strong>2. naselja</strong> takoj prejmeš po 1 začetno surovino z vseh sosednjih polj.
+            </li>
+            <li><strong>Pravilo razmika:</strong> med dvema naseljema/mestoma mora biti vedno vsaj 1 prazno križišče (2
+              roba razmika).</li>
+          </ul>
+        </div>
+
+        <div class="rules-section">
+          <div class="rules-heading">4. Potek kroga</div>
+          <ul class="rules-list">
+            <li><strong>Met kock:</strong> na začetku kroga pritisni <em>Vrzi kocki</em>. Ob vsoti ≠ 7 vsa polja s to
+              številko (brez roparja) dajo 1 surovino za naselje in 2 za mesto.</li>
+            <li><strong>Če pade 7:</strong> igralci z več kot 7 kartami morajo odložiti polovico kart (navzdol
+              zaokroženo). Aktivni igralec nato na tablici prestavi roparja in ukrade 1 karto sosednjemu igralcu.</li>
+            <li><strong>Glavna faza:</strong> gradi, kupuj razvojne karte in trguj v poljubnem vrstnem redu, nato
+              pritisni <em>Končaj krog</em>.</li>
+          </ul>
+        </div>
+
+        <div class="rules-section">
+          <div class="rules-heading">5. Stroški gradnje in omejitve figuric</div>
+          <ul class="rules-list">
+            <li><strong>Cesta (največ 15):</strong> 1 Les + 1 Glina (dotikati se mora tvoje mreže).</li>
+            <li><strong>Naselje (največ 5):</strong> 1 Les + 1 Glina + 1 Volna + 1 Žito (ob lastni cesti, pravilo
+              razmika). Če imaš že 5 naselij, najprej nadgradi eno v mesto.</li>
+            <li><strong>Mesto (največ 4):</strong> 2 Žito + 3 Ruda (nadgradi tvoje naselje; prinaša dvojni pridelek in
+              vrne figurico naselja v zalogo).</li>
+            <li><strong>Razvojna karta:</strong> 1 Volna + 1 Žito + 1 Ruda.</li>
+          </ul>
+        </div>
+
+        <div class="rules-section">
+          <div class="rules-heading">6. Trgovanje in razvojne karte</div>
+          <ul class="rules-list">
+            <li><strong>Menjava z banko:</strong> privzeto <strong>4:1</strong>, ob splošnem pristanišču
+              <strong>3:1</strong>, ob specializiranem pristanišču <strong>2:1</strong> za tisto surovino.</li>
+            <li><strong>Menjava s soigralci:</strong> pošlješ ponudbo na vse telefone; drugi jo lahko sprejmejo ali
+              zavrnejo.</li>
+            <li><strong>Razvojne karte:</strong> največ 1 na krog; karto lahko odigraš od naslednjega kroga dalje
+              (<em>Vitez</em>, <em>Gradnja cest</em>, <em>Leto obilja</em>, <em>Monopol</em>).</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="close-rules-btn" class="btn btn-primary btn-block" type="button">Zapri</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+
+</html>
