@@ -50,11 +50,8 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
     private val musicManager = BackgroundMusicManager(application, viewModelScope)
     private val stateMutex = Mutex()
 
-    val isSoundMuted: StateFlow<Boolean> = soundManager.isMuted
-
-    init {
-        musicManager.setMuted(soundManager.isMuted.value)
-    }
+    val isSfxMuted: StateFlow<Boolean> = soundManager.isMuted
+    val isMusicMuted: StateFlow<Boolean> = musicManager.isMuted
 
     private val _gameState = MutableStateFlow(GameEngine.createLobbyState())
     val gameState: StateFlow<GameState> = _gameState.asStateFlow()
@@ -404,9 +401,12 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
         applyHostCommand(ClientCommand.MoveRobber(activeId, prompt.targetTile, victimId))
     }
 
-    fun toggleSoundMute() {
+    fun toggleSfxMute() {
         soundManager.toggleMute()
-        musicManager.setMuted(soundManager.isMuted.value)
+    }
+
+    fun toggleMusicMute() {
+        musicManager.toggleMute()
     }
 
     fun onAppForegrounded() {

@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,12 +22,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -44,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import si.otoknaseljencev.shared.model.BotDifficulty
 import si.otoknaseljencev.shared.model.GameState
 import si.otoknaseljencev.shared.model.PlayerColor
@@ -57,6 +65,10 @@ fun LobbyScreen(
     nsdStatus: String,
     qrBitmap: Bitmap,
     hasSavedGame: Boolean,
+    isSfxMuted: Boolean,
+    isMusicMuted: Boolean,
+    onToggleSfx: () -> Unit,
+    onToggleMusic: () -> Unit,
     onChangeSeat: (String, SeatPosition) -> Unit,
     onChangeColor: (String, PlayerColor) -> Unit,
     onAddLocalPlayer: (String, PlayerColor) -> Unit,
@@ -141,6 +153,56 @@ fun LobbyScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val activeAudioColor = MaterialTheme.colorScheme.onSurface
+                    val mutedAudioColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                    OutlinedButton(
+                        onClick = onToggleSfx,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(34.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (isSfxMuted) mutedAudioColor else activeAudioColor
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (isSfxMuted) {
+                                Icons.AutoMirrored.Filled.VolumeOff
+                            } else {
+                                Icons.AutoMirrored.Filled.VolumeUp
+                            },
+                            contentDescription = if (isSfxMuted) "Vklopi SFX" else "Izklopi SFX",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("SFX", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onToggleMusic,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(34.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (isMusicMuted) mutedAudioColor else activeAudioColor
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (isMusicMuted) {
+                                Icons.Filled.MusicOff
+                            } else {
+                                Icons.Filled.MusicNote
+                            },
+                            contentDescription = if (isMusicMuted) "Vklopi glasbo" else "Izklopi glasbo",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("Glasba", fontSize = 12.sp)
+                    }
                 }
 
                 if (hasSavedGame) {

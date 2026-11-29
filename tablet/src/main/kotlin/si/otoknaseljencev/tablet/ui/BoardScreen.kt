@@ -32,6 +32,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,8 +87,10 @@ fun BoardScreen(
     onConfirmRobberVictim: (String) -> Unit,
     onDismissRobberPrompt: () -> Unit,
     onUndo: () -> Unit,
-    isSoundMuted: Boolean,
-    onToggleSound: () -> Unit,
+    isSfxMuted: Boolean,
+    isMusicMuted: Boolean,
+    onToggleSfx: () -> Unit,
+    onToggleMusic: () -> Unit,
     onHostCommand: (ClientCommand) -> Unit,
     onReturnToLobby: () -> Unit,
     onDismissError: () -> Unit
@@ -317,6 +321,15 @@ fun BoardScreen(
                     Text("Igraj na tablici", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
+                    onClick = onUndo,
+                    enabled = undoCount > 0,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(34.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+                ) {
+                    Text("Razveljavi ($undoCount)", fontSize = 11.sp)
+                }
+                OutlinedButton(
                     onClick = onReturnToLobby,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.height(34.dp),
@@ -326,32 +339,49 @@ fun BoardScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val activeAudioColor = MaterialTheme.colorScheme.onSurface
+                val mutedAudioColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                 OutlinedButton(
-                    onClick = onUndo,
-                    enabled = undoCount > 0,
+                    onClick = onToggleSfx,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
-                ) {
-                    Text("Razveljavi ($undoCount)", fontSize = 11.sp)
-                }
-                OutlinedButton(
-                    onClick = onToggleSound,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (isSfxMuted) mutedAudioColor else activeAudioColor
+                    )
                 ) {
                     Icon(
-                        imageVector = if (isSoundMuted) {
+                        imageVector = if (isSfxMuted) {
                             Icons.AutoMirrored.Filled.VolumeOff
                         } else {
                             Icons.AutoMirrored.Filled.VolumeUp
                         },
-                        contentDescription = if (isSoundMuted) "Vklopi zvok" else "Izklopi zvok",
+                        contentDescription = if (isSfxMuted) "Vklopi SFX" else "Izklopi SFX",
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text(if (isSoundMuted) "Tiho" else "Zvok", fontSize = 11.sp)
+                    Text("SFX", fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = onToggleMusic,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (isMusicMuted) mutedAudioColor else activeAudioColor
+                    )
+                ) {
+                    Icon(
+                        imageVector = if (isMusicMuted) {
+                            Icons.Filled.MusicOff
+                        } else {
+                            Icons.Filled.MusicNote
+                        },
+                        contentDescription = if (isMusicMuted) "Vklopi glasbo" else "Izklopi glasbo",
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Glasba", fontSize = 11.sp)
                 }
                 OutlinedButton(
                     onClick = { showRulesDialog = true },

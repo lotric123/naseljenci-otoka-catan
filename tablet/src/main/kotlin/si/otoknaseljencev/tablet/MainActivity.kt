@@ -32,7 +32,8 @@ class MainActivity : ComponentActivity() {
                 val hasSavedGame by vm.hasSavedGame.collectAsState()
                 val hostError by vm.hostError.collectAsState()
                 val robberPrompt by vm.robberVictimPrompt.collectAsState()
-                val isSoundMuted by vm.isSoundMuted.collectAsState()
+                val isSfxMuted by vm.isSfxMuted.collectAsState()
+                val isMusicMuted by vm.isMusicMuted.collectAsState()
                 val lifecycleOwner = LocalLifecycleOwner.current
 
                 DisposableEffect(lifecycleOwner, vm) {
@@ -57,6 +58,10 @@ class MainActivity : ComponentActivity() {
                         nsdStatus = nsdStatus,
                         qrBitmap = vm.qrBitmap,
                         hasSavedGame = hasSavedGame,
+                        isSfxMuted = isSfxMuted,
+                        isMusicMuted = isMusicMuted,
+                        onToggleSfx = vm::toggleSfxMute,
+                        onToggleMusic = vm::toggleMusicMute,
                         onChangeSeat = vm::changePlayerSeat,
                         onChangeColor = vm::changePlayerColor,
                         onAddLocalPlayer = vm::addLocalPlayer,
@@ -78,8 +83,10 @@ class MainActivity : ComponentActivity() {
                         onConfirmRobberVictim = vm::confirmRobberVictim,
                         onDismissRobberPrompt = vm::dismissRobberPrompt,
                         onUndo = vm::undoLastMove,
-                        isSoundMuted = isSoundMuted,
-                        onToggleSound = vm::toggleSoundMute,
+                        isSfxMuted = isSfxMuted,
+                        isMusicMuted = isMusicMuted,
+                        onToggleSfx = vm::toggleSfxMute,
+                        onToggleMusic = vm::toggleMusicMute,
                         onHostCommand = vm::applyHostCommand,
                         onReturnToLobby = vm::returnToLobby,
                         onDismissError = vm::clearHostError

@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -152,22 +154,24 @@ fun HexBoardCanvas(
 
         // Coastline sand halo behind tiles
         for (tile in state.tiles) {
-            val path = buildHexPath(tile.coord, hexSizePx * 1.07f, center)
+            val path = buildHexPath(tile.coord, hexSizePx, hexSizePx * 1.07f, center)
             drawPath(path, color = Color(0xFFD6B97A).copy(alpha = 0.55f))
         }
 
         // 1. Tiles
         for (tile in state.tiles) {
-            val hexPath = buildHexPath(tile.coord, hexSizePx * 0.97f, center)
+            val hexPath = buildHexPath(tile.coord, hexSizePx, hexSizePx * 0.97f, center)
             drawPath(hexPath, color = tileFillColor(tile.type))
+            val (tx, ty) = tile.coord.toPixel(1.0)
+            val tileCenter = toScreen(tx, ty)
+            clipPath(hexPath) {
+                drawTerrainAccent(tile.type, tileCenter, hexSizePx)
+            }
             drawPath(
                 hexPath,
                 color = Color(0xFF1A2833).copy(alpha = 0.7f),
                 style = Stroke(width = 2.5f)
             )
-            val (tx, ty) = tile.coord.toPixel(1.0)
-            val tileCenter = toScreen(tx, ty)
-            drawTerrainAccent(tile.type, tileCenter, hexSizePx)
 
             // Rolled number flash highlight
             val flashAlpha = rolledFlash.value
@@ -180,7 +184,7 @@ fun HexBoardCanvas(
                     color = Color(0xFFFFEE58).copy(alpha = 0.42f * flashAlpha)
                 )
                 drawPath(
-                    buildHexPath(tile.coord, hexSizePx * 0.91f, center),
+                    buildHexPath(tile.coord, hexSizePx, hexSizePx * 0.90f, center),
                     color = Color(0xFFFFF59D).copy(alpha = 0.95f * flashAlpha),
                     style = Stroke(width = 7f)
                 )
@@ -188,7 +192,11 @@ fun HexBoardCanvas(
 
             // Valid robber highlight
             if (tile.coord in validTargets.tiles) {
-                val targetPath = buildHexPath(tile.coord, hexSizePx * 0.90f, center)
+                drawPath(
+                    hexPath,
+                    color = Color(0xFFFFD54F).copy(alpha = 0.22f * pulse)
+                )
+                val targetPath = buildHexPath(tile.coord, hexSizePx, hexSizePx * 0.89f, center)
                 drawPath(
                     targetPath,
                     color = Color(0xFFFFD54F).copy(alpha = pulse),
@@ -330,11 +338,16 @@ fun HexBoardCanvas(
 private fun computeHexSizePx(width: Float, height: Float): Float =
     min(width / 9.85f, height / 9.15f)
 
-private fun buildHexPath(coord: HexCoord, hexSizePx: Float, center: Offset): Path {
-    val (cx, cy) = coord.toPixel(hexSizePx.toDouble())
+private fun buildHexPath(
+    coord: HexCoord,
+    gridHexSizePx: Float,
+    cornerRadiusPx: Float,
+    center: Offset
+): Path {
+    val (cx, cy) = coord.toPixel(gridHexSizePx.toDouble())
     return Path().apply {
         for (i in 0 until 6) {
-            val (dx, dy) = coord.cornerOffset(i, hexSizePx.toDouble())
+            val (dx, dy) = coord.cornerOffset(i, cornerRadiusPx.toDouble())
             val px = center.x + (cx + dx).toFloat()
             val py = center.y + (cy + dy).toFloat()
             if (i == 0) moveTo(px, py) else lineTo(px, py)
@@ -362,63 +375,327 @@ private fun portBadgeColor(type: PortType): Color = when (type) {
 }
 
 private fun DrawScope.drawTerrainAccent(type: TileType, center: Offset, hexSizePx: Float) {
-    val accent = Color.White.copy(alpha = 0.16f)
     when (type) {
-        TileType.GORA -> {
-            val peak = Path().apply {
-                moveTo(center.x - hexSizePx * 0.42f, center.y + hexSizePx * 0.25f)
-                lineTo(center.x - hexSizePx * 0.10f, center.y - hexSizePx * 0.42f)
-                lineTo(center.x + hexSizePx * 0.12f, center.y - hexSizePx * 0.05f)
-                lineTo(center.x + hexSizePx * 0.28f, center.y - hexSizePx * 0.30f)
-                lineTo(center.x + hexSizePx * 0.45f, center.y + hexSizePx * 0.25f)
-                close()
-            }
-            drawPath(peak, color = accent)
-        }
         TileType.GOZD -> {
             val treeOffsets = listOf(
-                Offset(-hexSizePx * 0.34f, -hexSizePx * 0.18f),
-                Offset(hexSizePx * 0.32f, -hexSizePx * 0.16f),
-                Offset(0f, -hexSizePx * 0.44f)
+                Offset(0f, -hexSizePx * 0.56f),
+                Offset(-hexSizePx * 0.48f, -hexSizePx * 0.24f),
+                Offset(hexSizePx * 0.48f, -hexSizePx * 0.24f),
+                Offset(-hexSizePx * 0.46f, hexSizePx * 0.30f),
+                Offset(hexSizePx * 0.46f, hexSizePx * 0.30f),
+                Offset(0f, hexSizePx * 0.56f)
             )
+            val trunkW = hexSizePx * 0.055f
+            val trunkH = hexSizePx * 0.09f
             for (off in treeOffsets) {
                 val p = center + off
-                val tri = Path().apply {
-                    moveTo(p.x, p.y - hexSizePx * 0.16f)
-                    lineTo(p.x - hexSizePx * 0.12f, p.y + hexSizePx * 0.10f)
-                    lineTo(p.x + hexSizePx * 0.12f, p.y + hexSizePx * 0.10f)
+                drawRect(
+                    color = Color(0xFF5D4037),
+                    topLeft = Offset(p.x - trunkW / 2f, p.y + hexSizePx * 0.06f),
+                    size = Size(trunkW, trunkH)
+                )
+                val lowerCanopy = Path().apply {
+                    moveTo(p.x, p.y - hexSizePx * 0.11f)
+                    lineTo(p.x - hexSizePx * 0.14f, p.y + hexSizePx * 0.08f)
+                    lineTo(p.x + hexSizePx * 0.14f, p.y + hexSizePx * 0.08f)
                     close()
                 }
-                drawPath(tri, color = accent)
+                drawPath(lowerCanopy, color = Color(0xFF1B4332))
+                val upperCanopy = Path().apply {
+                    moveTo(p.x, p.y - hexSizePx * 0.18f)
+                    lineTo(p.x - hexSizePx * 0.105f, p.y - hexSizePx * 0.01f)
+                    lineTo(p.x + hexSizePx * 0.105f, p.y - hexSizePx * 0.01f)
+                    close()
+                }
+                drawPath(upperCanopy, color = Color(0xFF52B788))
             }
         }
-        TileType.NJIVA -> {
-            for (i in -2..2) {
-                val x = center.x + i * hexSizePx * 0.16f
-                drawLine(
-                    color = accent,
-                    start = Offset(x, center.y - hexSizePx * 0.45f),
-                    end = Offset(x, center.y + hexSizePx * 0.45f),
-                    strokeWidth = 3f
-                )
-            }
-        }
+
         TileType.HRIB -> {
             drawArc(
-                color = accent,
+                color = Color(0xFF8C3B27).copy(alpha = 0.48f),
                 startAngle = 180f,
                 sweepAngle = 180f,
                 useCenter = true,
-                topLeft = Offset(center.x - hexSizePx * 0.45f, center.y - hexSizePx * 0.1f),
-                size = Size(hexSizePx * 0.9f, hexSizePx * 0.6f)
+                topLeft = Offset(center.x - hexSizePx * 0.80f, center.y - hexSizePx * 0.05f),
+                size = Size(hexSizePx * 1.15f, hexSizePx * 0.85f)
             )
+            drawArc(
+                color = Color(0xFFC86446).copy(alpha = 0.45f),
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = true,
+                topLeft = Offset(center.x - hexSizePx * 0.28f, center.y - hexSizePx * 0.16f),
+                size = Size(hexSizePx * 1.10f, hexSizePx * 0.85f)
+            )
+            val brickClusters = listOf(
+                Offset(0f, -hexSizePx * 0.54f),
+                Offset(-hexSizePx * 0.48f, hexSizePx * 0.12f),
+                Offset(hexSizePx * 0.48f, hexSizePx * 0.12f),
+                Offset(0f, hexSizePx * 0.54f)
+            )
+            val bw = hexSizePx * 0.13f
+            val bh = hexSizePx * 0.065f
+            val gap = hexSizePx * 0.015f
+            val brickPositions = listOf(
+                Offset(-bw - gap * 0.5f, gap * 0.5f),
+                Offset(gap * 0.5f, gap * 0.5f),
+                Offset(-bw * 0.5f, -bh - gap * 0.5f)
+            )
+            for (clusterOff in brickClusters) {
+                val base = center + clusterOff
+                for ((idx, bOff) in brickPositions.withIndex()) {
+                    val topLeft = base + bOff
+                    val fill = if (idx == 2) Color(0xFFE06D4F) else Color(0xFFD95338)
+                    drawRoundRect(
+                        color = fill,
+                        topLeft = topLeft,
+                        size = Size(bw, bh),
+                        cornerRadius = CornerRadius(2f, 2f)
+                    )
+                    drawRoundRect(
+                        color = Color(0xFFF5DFC6),
+                        topLeft = topLeft,
+                        size = Size(bw, bh),
+                        cornerRadius = CornerRadius(2f, 2f),
+                        style = Stroke(width = 1.6f)
+                    )
+                }
+            }
         }
+
         TileType.PASNIK -> {
-            drawCircle(accent, radius = hexSizePx * 0.12f, center = center + Offset(-hexSizePx * 0.35f, -hexSizePx * 0.22f))
-            drawCircle(accent, radius = hexSizePx * 0.10f, center = center + Offset(hexSizePx * 0.32f, -hexSizePx * 0.28f))
+            drawOval(
+                color = Color(0xFF8AD66A).copy(alpha = 0.36f),
+                topLeft = center + Offset(-hexSizePx * 0.72f, -hexSizePx * 0.55f),
+                size = Size(hexSizePx * 0.90f, hexSizePx * 0.55f)
+            )
+            drawOval(
+                color = Color(0xFF8AD66A).copy(alpha = 0.32f),
+                topLeft = center + Offset(-hexSizePx * 0.18f, hexSizePx * 0.10f),
+                size = Size(hexSizePx * 0.88f, hexSizePx * 0.58f)
+            )
+            val grassPos = center + Offset(0f, hexSizePx * 0.58f)
+            val grassColor = Color(0xFF2E7D32)
+            for (dx in listOf(-hexSizePx * 0.14f, 0f, hexSizePx * 0.14f)) {
+                val gx = grassPos.x + dx
+                val gy = grassPos.y
+                drawLine(grassColor, Offset(gx, gy), Offset(gx - hexSizePx * 0.03f, gy - hexSizePx * 0.09f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+                drawLine(grassColor, Offset(gx, gy), Offset(gx + hexSizePx * 0.035f, gy - hexSizePx * 0.08f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+            }
+            val sheepOffsets = listOf(
+                Offset(0f, -hexSizePx * 0.56f),
+                Offset(-hexSizePx * 0.46f, -hexSizePx * 0.22f),
+                Offset(hexSizePx * 0.46f, -hexSizePx * 0.22f),
+                Offset(-hexSizePx * 0.42f, hexSizePx * 0.34f),
+                Offset(hexSizePx * 0.42f, hexSizePx * 0.34f)
+            )
+            val rWool = hexSizePx * 0.072f
+            for (off in sheepOffsets) {
+                val s = center + off
+                // Legs
+                drawLine(Color(0xFF263238), Offset(s.x - rWool * 0.7f, s.y + rWool * 0.4f), Offset(s.x - rWool * 0.7f, s.y + rWool * 1.35f), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                drawLine(Color(0xFF263238), Offset(s.x + rWool * 0.7f, s.y + rWool * 0.4f), Offset(s.x + rWool * 0.7f, s.y + rWool * 1.35f), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                // Wool shadow
+                drawCircle(Color(0xFFCFD8DC), radius = rWool * 1.05f, center = Offset(s.x, s.y + 1.5f))
+                // Fluffy white wool cluster
+                drawCircle(Color(0xFFFAFAFA), radius = rWool, center = Offset(s.x - rWool * 0.65f, s.y))
+                drawCircle(Color(0xFFFAFAFA), radius = rWool, center = Offset(s.x + rWool * 0.55f, s.y))
+                drawCircle(Color(0xFFFAFAFA), radius = rWool * 1.05f, center = Offset(s.x - rWool * 0.05f, s.y - rWool * 0.45f))
+                // Dark head
+                drawCircle(Color(0xFF263238), radius = rWool * 0.65f, center = Offset(s.x + rWool * 1.1f, s.y - rWool * 0.1f))
+            }
         }
+
+        TileType.NJIVA -> {
+            val furrowColor = Color(0xFFB87D14).copy(alpha = 0.28f)
+            for (i in -3..3) {
+                val x = center.x + i * hexSizePx * 0.19f
+                drawLine(
+                    color = furrowColor,
+                    start = Offset(x, center.y - hexSizePx * 0.78f),
+                    end = Offset(x, center.y + hexSizePx * 0.78f),
+                    strokeWidth = 2.5f
+                )
+            }
+            val wheatOffsets = listOf(
+                Offset(0f, -hexSizePx * 0.56f),
+                Offset(-hexSizePx * 0.48f, -hexSizePx * 0.20f),
+                Offset(hexSizePx * 0.48f, -hexSizePx * 0.20f),
+                Offset(-hexSizePx * 0.46f, hexSizePx * 0.32f),
+                Offset(hexSizePx * 0.46f, hexSizePx * 0.32f),
+                Offset(0f, hexSizePx * 0.56f)
+            )
+            val stemColor = Color(0xFF8D5B0C)
+            val grainColor = Color(0xFFFFF176)
+            val grainOutline = Color(0xFFFFE082)
+            for (off in wheatOffsets) {
+                val w = center + off
+                val h = hexSizePx * 0.14f
+                drawLine(
+                    color = stemColor,
+                    start = Offset(w.x, w.y + h),
+                    end = Offset(w.x, w.y - h),
+                    strokeWidth = 2.6f,
+                    cap = StrokeCap.Round
+                )
+                for (step in -1..1) {
+                    val ky = w.y + step * hexSizePx * 0.065f
+                    drawOval(
+                        color = grainColor,
+                        topLeft = Offset(w.x - hexSizePx * 0.085f, ky - hexSizePx * 0.032f),
+                        size = Size(hexSizePx * 0.075f, hexSizePx * 0.045f)
+                    )
+                    drawOval(
+                        color = grainColor,
+                        topLeft = Offset(w.x + hexSizePx * 0.01f, ky - hexSizePx * 0.032f),
+                        size = Size(hexSizePx * 0.075f, hexSizePx * 0.045f)
+                    )
+                }
+                drawOval(
+                    color = grainOutline,
+                    topLeft = Offset(w.x - hexSizePx * 0.032f, w.y - h - hexSizePx * 0.045f),
+                    size = Size(hexSizePx * 0.064f, hexSizePx * 0.075f)
+                )
+            }
+        }
+
+        TileType.GORA -> {
+            val peakOffsets = listOf(
+                Offset(0f, -hexSizePx * 0.54f),
+                Offset(-hexSizePx * 0.48f, -hexSizePx * 0.16f),
+                Offset(hexSizePx * 0.48f, -hexSizePx * 0.16f)
+            )
+            for (off in peakOffsets) {
+                val p = center + off
+                val pw = hexSizePx * 0.22f
+                val ph = hexSizePx * 0.20f
+                val leftFace = Path().apply {
+                    moveTo(p.x, p.y - ph)
+                    lineTo(p.x - pw, p.y + ph * 0.65f)
+                    lineTo(p.x, p.y + ph * 0.65f)
+                    close()
+                }
+                val rightFace = Path().apply {
+                    moveTo(p.x, p.y - ph)
+                    lineTo(p.x + pw, p.y + ph * 0.65f)
+                    lineTo(p.x, p.y + ph * 0.65f)
+                    close()
+                }
+                val snowCap = Path().apply {
+                    moveTo(p.x, p.y - ph)
+                    lineTo(p.x - pw * 0.42f, p.y - ph * 0.25f)
+                    lineTo(p.x - pw * 0.14f, p.y - ph * 0.38f)
+                    lineTo(p.x + pw * 0.08f, p.y - ph * 0.22f)
+                    lineTo(p.x + pw * 0.42f, p.y - ph * 0.28f)
+                    close()
+                }
+                drawPath(leftFace, color = Color(0xFF475569))
+                drawPath(rightFace, color = Color(0xFF94A3B8))
+                drawPath(snowCap, color = Color(0xFFF8FAFC))
+            }
+            val oreOffsets = listOf(
+                Offset(-hexSizePx * 0.44f, hexSizePx * 0.34f),
+                Offset(hexSizePx * 0.44f, hexSizePx * 0.34f),
+                Offset(0f, hexSizePx * 0.56f)
+            )
+            for (off in oreOffsets) {
+                val o = center + off
+                val r = hexSizePx * 0.12f
+                val rock = Path().apply {
+                    moveTo(o.x - r, o.y + r * 0.2f)
+                    lineTo(o.x - r * 0.45f, o.y - r * 0.85f)
+                    lineTo(o.x + r * 0.55f, o.y - r * 0.7f)
+                    lineTo(o.x + r, o.y + r * 0.25f)
+                    lineTo(o.x + r * 0.2f, o.y + r * 0.85f)
+                    lineTo(o.x - r * 0.6f, o.y + r * 0.75f)
+                    close()
+                }
+                val gleam = Path().apply {
+                    moveTo(o.x - r * 0.35f, o.y - r * 0.65f)
+                    lineTo(o.x + r * 0.40f, o.y - r * 0.50f)
+                    lineTo(o.x + r * 0.05f, o.y + r * 0.05f)
+                    close()
+                }
+                drawPath(rock, color = Color(0xFF334155))
+                drawPath(rock, color = Color(0xFFCBD5E1), style = Stroke(width = 1.6f))
+                drawPath(gleam, color = Color(0xFF93C5FD))
+            }
+        }
+
         TileType.PUSCAVA -> {
-            drawCircle(Color(0xFF9C7A3C).copy(alpha = 0.25f), radius = hexSizePx * 0.35f, center = center)
+            val duneUpper = Path().apply {
+                moveTo(center.x - hexSizePx * 0.85f, center.y - hexSizePx * 0.28f)
+                quadraticTo(
+                    center.x - hexSizePx * 0.25f, center.y - hexSizePx * 0.58f,
+                    center.x + hexSizePx * 0.20f, center.y - hexSizePx * 0.32f
+                )
+                quadraticTo(
+                    center.x + hexSizePx * 0.55f, center.y - hexSizePx * 0.12f,
+                    center.x + hexSizePx * 0.88f, center.y - hexSizePx * 0.36f
+                )
+            }
+            val duneLower = Path().apply {
+                moveTo(center.x - hexSizePx * 0.88f, center.y + hexSizePx * 0.36f)
+                quadraticTo(
+                    center.x - hexSizePx * 0.30f, center.y + hexSizePx * 0.12f,
+                    center.x + hexSizePx * 0.15f, center.y + hexSizePx * 0.42f
+                )
+                quadraticTo(
+                    center.x + hexSizePx * 0.55f, center.y + hexSizePx * 0.65f,
+                    center.x + hexSizePx * 0.88f, center.y + hexSizePx * 0.30f
+                )
+            }
+            drawPath(duneUpper, color = Color(0xFFC4A262), style = Stroke(width = hexSizePx * 0.09f, cap = StrokeCap.Round))
+            drawPath(duneLower, color = Color(0xFFE8D5A7), style = Stroke(width = hexSizePx * 0.08f, cap = StrokeCap.Round))
+
+            val cactusOffsets = listOf(
+                Offset(-hexSizePx * 0.46f, -hexSizePx * 0.16f),
+                Offset(hexSizePx * 0.44f, hexSizePx * 0.24f),
+                Offset(-hexSizePx * 0.16f, hexSizePx * 0.48f)
+            )
+            for (off in cactusOffsets) {
+                val c = center + off
+                val strokeW = hexSizePx * 0.045f
+                drawLine(
+                    color = Color(0xFF4E7A45),
+                    start = Offset(c.x, c.y + hexSizePx * 0.11f),
+                    end = Offset(c.x, c.y - hexSizePx * 0.11f),
+                    strokeWidth = strokeW,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFF6FA362),
+                    start = Offset(c.x - hexSizePx * 0.075f, c.y - hexSizePx * 0.03f),
+                    end = Offset(c.x - hexSizePx * 0.075f, c.y + hexSizePx * 0.03f),
+                    strokeWidth = strokeW * 0.75f,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFF6FA362),
+                    start = Offset(c.x - hexSizePx * 0.075f, c.y + hexSizePx * 0.03f),
+                    end = Offset(c.x, c.y + hexSizePx * 0.03f),
+                    strokeWidth = strokeW * 0.75f,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFF4E7A45),
+                    start = Offset(c.x + hexSizePx * 0.075f, c.y - hexSizePx * 0.06f),
+                    end = Offset(c.x + hexSizePx * 0.075f, c.y),
+                    strokeWidth = strokeW * 0.75f,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFF4E7A45),
+                    start = Offset(c.x + hexSizePx * 0.075f, c.y),
+                    end = Offset(c.x, c.y),
+                    strokeWidth = strokeW * 0.75f,
+                    cap = StrokeCap.Round
+                )
+            }
+            for (pOff in listOf(Offset(hexSizePx * 0.42f, -hexSizePx * 0.25f), Offset(-hexSizePx * 0.42f, hexSizePx * 0.30f))) {
+                drawCircle(Color(0xFF9C7A3C).copy(alpha = 0.55f), radius = hexSizePx * 0.025f, center = center + pOff)
+            }
         }
     }
 }

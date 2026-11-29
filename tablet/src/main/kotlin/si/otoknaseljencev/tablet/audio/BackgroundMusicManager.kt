@@ -6,6 +6,9 @@ import android.media.MediaPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -18,11 +21,17 @@ class BackgroundMusicManager(
 ) {
     companion object {
         private const val ASSET_DIR = "SFX"
+        private const val PREF_NAME = "otok_naseljencev_audio"
+        private const val PREF_MUSIC_MUTED = "music_muted"
         private const val TARGET_VOLUME = 0.22f
         private val SUPPORTED_EXTS = setOf("mp3", "ogg", "wav", "m4a", "flac", "aac")
     }
 
     private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+    private val _isMuted = MutableStateFlow(prefs.getBoolean(PREF_MUSIC_MUTED, false))
+    val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
+
     private val allTracks: List<String> = runCatching {
         appContext.assets.list(ASSET_DIR).orEmpty()
             .filter { name ->
@@ -38,12 +47,16 @@ class BackgroundMusicManager(
     private var fadeJob: Job? = null
 
     private var isForegrounded = false
-    private var isMuted = false
     private var isPrepared = false
 
+    fun toggleMute() {
+        setMuted(!_isMuted.value)
+    }
+
     fun setMuted(muted: Boolean) {
-        if (isMuted == muted) return
-        isMuted = muted
+        if (_isMuted.value == muted) return
+        _isMuted.value = muted
+        prefs.edit().putBoolean(PREF_MUSIC_MUTED, muted).apply()
         if (muted) {
             pauseInternal()
         } else if (isForegrounded) {
@@ -53,7 +66,7 @@ class BackgroundMusicManager(
 
     fun onForeground() {
         isForegrounded = true
-        if (!isMuted) {
+        if (!_isMuted.value) {
             startOrResume()
         }
     }
@@ -64,7 +77,7 @@ class BackgroundMusicManager(
     }
 
     private fun startOrResume() {
-        if (allTracks.isEmpty() || isMuted || !isForegrounded) return
+        if (allTracks.isEmpty() || _isMuted.value || !isForegrounded) return
         val mp = mediaPlayer
         if (mp != null && isPrepared) {
             if (!mp.isPlaying) {
@@ -114,7 +127,7 @@ class BackgroundMusicManager(
         fadeJob = null
         releasePlayer()
 
-        if (allTracks.isEmpty() || isMuted || !isForegrounded) return
+        if (allTracks.isEmpty() || _isMuted.value || !isForegrounded) return
         val trackName = nextShuffledTrack() ?: return
 
         val player = MediaPlayer()
@@ -133,14 +146,14 @@ class BackgroundMusicManager(
             }
             player.setOnPreparedListener { prepared ->
                 isPrepared = true
-                if (!isMuted && isForegrounded) {
+                if (!_isMuted.value && isForegrounded) {
                     prepared.setVolume(0.02f, 0.02f)
                     prepared.start()
                     startFadeIn(prepared)
                 }
             }
             player.setOnCompletionListener {
-                if (!isMuted && isForegrounded) {
+                if (!_isMuted.value && isForegrounded) {
                     playNextTrack()
                 } else {
                     releasePlayer()
@@ -148,7 +161,7 @@ class BackgroundMusicManager(
             }
             player.setOnErrorListener { _, _, _ ->
                 releasePlayer()
-                if (!isMuted && isForegrounded && allTracks.size > 1) {
+                if (!_isMuted.value && isForegrounded && allTracks.size > 1) {
                     playNextTrack()
                 }
                 true
@@ -165,7 +178,7 @@ class BackgroundMusicManager(
             val steps = 12
             for (step in 1..steps) {
                 delay(100L)
-                if (isMuted || !isForegrounded || mediaPlayer !== player) return@launch
+                if (_isMuted.value || !isForegrounded || mediaPlayer !== player) return@launch
                 val vol = 0.02f + (TARGET_VOLUME - 0.02f) * (step.toFloat() / steps)
                 runCatching { player.setVolume(vol, vol) }
             }
