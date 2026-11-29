@@ -7,7 +7,7 @@ enum class PlayerColor(val labelSl: String, val colorHex: Long) {
     RDECA("Rdeča", 0xFFE53935),
     MODRA("Modra", 0xFF1E88E5),
     ORANZNA("Oranžna", 0xFFFB8C00),
-    ZELENA("Zelena", 0xFF43A047)
+    ZELENA("Bela", 0xFFECEFF1)
 }
 
 @Serializable

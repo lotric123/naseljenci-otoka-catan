@@ -1,6 +1,7 @@
 package si.otoknaseljencev.tablet.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -52,6 +53,17 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
 
     val isSfxMuted: StateFlow<Boolean> = soundManager.isMuted
     val isMusicMuted: StateFlow<Boolean> = musicManager.isMuted
+
+    private val uiPrefs = application.getSharedPreferences("otok_naseljencev_ui", Context.MODE_PRIVATE)
+    private val _boardRotationMode = MutableStateFlow(
+        runCatching {
+            BoardRotationMode.valueOf(
+                uiPrefs.getString("board_rotation_mode", BoardRotationMode.FOLLOW_PLAYER.name)
+                    ?: BoardRotationMode.FOLLOW_PLAYER.name
+            )
+        }.getOrDefault(BoardRotationMode.FOLLOW_PLAYER)
+    )
+    val boardRotationMode: StateFlow<BoardRotationMode> = _boardRotationMode.asStateFlow()
 
     private val _gameState = MutableStateFlow(GameEngine.createLobbyState())
     val gameState: StateFlow<GameState> = _gameState.asStateFlow()
@@ -407,6 +419,12 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleMusicMute() {
         musicManager.toggleMute()
+    }
+
+    fun toggleBoardRotationMode() {
+        val next = _boardRotationMode.value.next()
+        _boardRotationMode.value = next
+        uiPrefs.edit().putString("board_rotation_mode", next.name).apply()
     }
 
     fun onAppForegrounded() {

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +60,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +93,8 @@ fun BoardScreen(
     isMusicMuted: Boolean,
     onToggleSfx: () -> Unit,
     onToggleMusic: () -> Unit,
+    boardRotationMode: BoardRotationMode,
+    onToggleBoardRotationMode: () -> Unit,
     onHostCommand: (ClientCommand) -> Unit,
     onReturnToLobby: () -> Unit,
     onDismissError: () -> Unit
@@ -105,183 +109,186 @@ fun BoardScreen(
         }
     }
 
+    val density = LocalDensity.current
+    val safeInsets = remember(playersBySeat, density) {
+        with(density) {
+            BoardSafeInsets(
+                topPx = if (playersBySeat[SeatPosition.ZGORAJ].orEmpty().isNotEmpty()) 68.dp.toPx() else 12.dp.toPx(),
+                bottomPx = if (playersBySeat[SeatPosition.SPODAJ].orEmpty().isNotEmpty()) 68.dp.toPx() else 12.dp.toPx(),
+                leftPx = if (playersBySeat[SeatPosition.LEVO].orEmpty().isNotEmpty()) 72.dp.toPx() else 12.dp.toPx(),
+                rightPx = if (playersBySeat[SeatPosition.DESNO].orEmpty().isNotEmpty()) 72.dp.toPx() else 12.dp.toPx()
+            )
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0A2438))
     ) {
-        // Main tabletop layout with 4 edge-oriented seat regions
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top Edge (180° rotated)
+        // Full-screen isometric hex board canvas (uses smart safe insets only for occupied edges)
+        HexBoardCanvas(
+            state = state,
+            validTargets = validTargets,
+            onVertexTap = onVertexTap,
+            onEdgeTap = onEdgeTap,
+            onTileTap = onTileTap,
+            rotationMode = boardRotationMode,
+            safeInsets = safeInsets,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Top Edge (180° rotated)
+        val topPlayers = playersBySeat[SeatPosition.ZGORAJ].orEmpty()
+        if (topPlayers.isNotEmpty()) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(76.dp)
-                    .padding(horizontal = 110.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.Center,
+                    .align(Alignment.TopCenter)
+                    .padding(top = 4.dp, start = 110.dp, end = 110.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                playersBySeat[SeatPosition.ZGORAJ].orEmpty().forEach { player ->
+                topPlayers.forEach { player ->
                     RotatedPlayerCard(
                         player = player,
                         isActive = player.id == state.activePlayerId,
                         seat = SeatPosition.ZGORAJ,
                         onClick = if (!player.isBot) {
                             { selectedControlPlayerId = player.id; showFallbackDrawer = true }
-                        } else null,
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        } else null
                     )
                 }
             }
+        }
 
-            // Middle Row: Left Seat | Center Canvas | Right Seat
+        // Bottom Edge (0° upright)
+        val bottomPlayers = playersBySeat[SeatPosition.SPODAJ].orEmpty()
+        if (bottomPlayers.isNotEmpty()) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 4.dp, start = 110.dp, end = 110.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left Edge (90° rotated)
-                Column(
-                    modifier = Modifier
-                        .width(86.dp)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    playersBySeat[SeatPosition.LEVO].orEmpty().forEach { player ->
-                        RotatedPlayerCard(
-                            player = player,
-                            isActive = player.id == state.activePlayerId,
-                            seat = SeatPosition.LEVO,
-                            onClick = if (!player.isBot) {
-                                { selectedControlPlayerId = player.id; showFallbackDrawer = true }
-                            } else null,
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        )
-                    }
-                }
-
-                // Center Hex Board
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                ) {
-                    HexBoardCanvas(
-                        state = state,
-                        validTargets = validTargets,
-                        onVertexTap = onVertexTap,
-                        onEdgeTap = onEdgeTap,
-                        onTileTap = onTileTap,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    // Animated Dice top-right inside board area
-                    state.lastDiceRoll?.let { roll ->
-                        AnimatedDiceOverlay(
-                            roll = roll,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(8.dp)
-                        )
-                    }
-
-                    // Actionable prompt pill for local players (Discard on 7 / Incoming Trade)
-                    val pendingHumanDiscard = if (state.phase == GamePhase.CAKANJE_NA_ODLAGANJE) {
-                        state.pendingDiscardPlayerIds
-                            .mapNotNull { state.players[it] }
-                            .filter { !it.isBot }
-                    } else emptyList()
-                    val activeTrade = state.activeTradeOffer
-                    if (pendingHumanDiscard.isNotEmpty()) {
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(8.dp)
-                                .clickable {
-                                    selectedControlPlayerId = pendingHumanDiscard.first().id
-                                    showFallbackDrawer = true
-                                },
-                            color = MaterialTheme.colorScheme.error,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                text = "Odloži karte: ${pendingHumanDiscard.joinToString(", ") { it.ime }} (tapni)",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
-                        }
-                    } else if (activeTrade != null) {
-                        val responder = state.turnOrder
-                            .mapNotNull { state.players[it] }
-                            .firstOrNull { !it.isBot && it.id != activeTrade.fromPlayerId && it.id !in activeTrade.declinedByPlayerIds }
-                        if (responder != null) {
-                            Surface(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(8.dp)
-                                    .clickable {
-                                        selectedControlPlayerId = responder.id
-                                        showFallbackDrawer = true
-                                    },
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(
-                                    text = "Trgovinska ponudba za ${responder.ime} (tapni)",
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Right Edge (270° rotated)
-                Column(
-                    modifier = Modifier
-                        .width(86.dp)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    playersBySeat[SeatPosition.DESNO].orEmpty().forEach { player ->
-                        RotatedPlayerCard(
-                            player = player,
-                            isActive = player.id == state.activePlayerId,
-                            seat = SeatPosition.DESNO,
-                            onClick = if (!player.isBot) {
-                                { selectedControlPlayerId = player.id; showFallbackDrawer = true }
-                            } else null,
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        )
-                    }
-                }
-            }
-
-            // Bottom Edge (0° upright)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(76.dp)
-                    .padding(horizontal = 110.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                playersBySeat[SeatPosition.SPODAJ].orEmpty().forEach { player ->
+                bottomPlayers.forEach { player ->
                     RotatedPlayerCard(
                         player = player,
                         isActive = player.id == state.activePlayerId,
                         seat = SeatPosition.SPODAJ,
                         onClick = if (!player.isBot) {
                             { selectedControlPlayerId = player.id; showFallbackDrawer = true }
-                        } else null,
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        } else null
+                    )
+                }
+            }
+        }
+
+        // Left Edge (90° rotated)
+        val leftPlayers = playersBySeat[SeatPosition.LEVO].orEmpty()
+        if (leftPlayers.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                leftPlayers.forEach { player ->
+                    RotatedPlayerCard(
+                        player = player,
+                        isActive = player.id == state.activePlayerId,
+                        seat = SeatPosition.LEVO,
+                        onClick = if (!player.isBot) {
+                            { selectedControlPlayerId = player.id; showFallbackDrawer = true }
+                        } else null
+                    )
+                }
+            }
+        }
+
+        // Right Edge (270° rotated)
+        val rightPlayers = playersBySeat[SeatPosition.DESNO].orEmpty()
+        if (rightPlayers.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                rightPlayers.forEach { player ->
+                    RotatedPlayerCard(
+                        player = player,
+                        isActive = player.id == state.activePlayerId,
+                        seat = SeatPosition.DESNO,
+                        onClick = if (!player.isBot) {
+                            { selectedControlPlayerId = player.id; showFallbackDrawer = true }
+                        } else null
+                    )
+                }
+            }
+        }
+
+        // Animated Dice top-right below host controls and clear of right seat card
+        state.lastDiceRoll?.let { roll ->
+            AnimatedDiceOverlay(
+                roll = roll,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 82.dp, end = 84.dp)
+            )
+        }
+
+        // Actionable prompt pill for local players (Discard on 7 / Incoming Trade)
+        val pendingHumanDiscard = if (state.phase == GamePhase.CAKANJE_NA_ODLAGANJE) {
+            state.pendingDiscardPlayerIds
+                .mapNotNull { state.players[it] }
+                .filter { !it.isBot }
+        } else emptyList()
+        val activeTrade = state.activeTradeOffer
+        if (pendingHumanDiscard.isNotEmpty()) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 82.dp, bottom = 12.dp)
+                    .clickable {
+                        selectedControlPlayerId = pendingHumanDiscard.first().id
+                        showFallbackDrawer = true
+                    },
+                color = MaterialTheme.colorScheme.error,
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    text = "Odloži karte: ${pendingHumanDiscard.joinToString(", ") { it.ime }} (tapni)",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        } else if (activeTrade != null) {
+            val responder = state.turnOrder
+                .mapNotNull { state.players[it] }
+                .firstOrNull { !it.isBot && it.id != activeTrade.fromPlayerId && it.id !in activeTrade.declinedByPlayerIds }
+            if (responder != null) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 82.dp, bottom = 12.dp)
+                        .clickable {
+                            selectedControlPlayerId = responder.id
+                            showFallbackDrawer = true
+                        },
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = "Trgovinska ponudba za ${responder.ime} (tapni)",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }
             }
@@ -338,14 +345,28 @@ fun BoardScreen(
                     Text("Avla", fontSize = 12.sp)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 val activeAudioColor = MaterialTheme.colorScheme.onSurface
                 val mutedAudioColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                OutlinedButton(
+                    onClick = onToggleBoardRotationMode,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ScreenRotation,
+                        contentDescription = "Način obračanja plošče",
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(boardRotationMode.shortLabelSl, fontSize = 11.sp)
+                }
                 OutlinedButton(
                     onClick = onToggleSfx,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = if (isSfxMuted) mutedAudioColor else activeAudioColor
                     )
@@ -357,16 +378,16 @@ fun BoardScreen(
                             Icons.AutoMirrored.Filled.VolumeUp
                         },
                         contentDescription = if (isSfxMuted) "Vklopi SFX" else "Izklopi SFX",
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(3.dp))
                     Text("SFX", fontSize = 11.sp)
                 }
                 OutlinedButton(
                     onClick = onToggleMusic,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = if (isMusicMuted) mutedAudioColor else activeAudioColor
                     )
@@ -378,16 +399,16 @@ fun BoardScreen(
                             Icons.Filled.MusicNote
                         },
                         contentDescription = if (isMusicMuted) "Vklopi glasbo" else "Izklopi glasbo",
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(3.dp))
                     Text("Glasba", fontSize = 11.sp)
                 }
                 OutlinedButton(
                     onClick = { showRulesDialog = true },
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                 ) {
                     Text("Navodila", fontSize = 11.sp)
                 }
@@ -566,8 +587,8 @@ private fun RotatedPlayerCard(
     modifier: Modifier = Modifier
 ) {
     val isSide = seat == SeatPosition.LEVO || seat == SeatPosition.DESNO
-    val outerW = if (isSide) 82.dp else 245.dp
-    val outerH = if (isSide) 245.dp else 72.dp
+    val outerW = if (isSide) 66.dp else 236.dp
+    val outerH = if (isSide) 236.dp else 62.dp
 
     val borderColor = if (isActive) {
         val pulseTransition = rememberInfiniteTransition(label = "active_player_border")
@@ -591,7 +612,7 @@ private fun RotatedPlayerCard(
     ) {
         Card(
             modifier = Modifier
-                .requiredSize(width = 245.dp, height = 72.dp)
+                .requiredSize(width = 236.dp, height = 62.dp)
                 .graphicsLayer { rotationZ = seat.rotationDegrees }
                 .border(
                     width = if (isActive) 4.5.dp else 1.dp,
@@ -607,7 +628,7 @@ private fun RotatedPlayerCard(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {

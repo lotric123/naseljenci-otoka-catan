@@ -2,18 +2,18 @@
   "use strict";
 
   const RESOURCES = [
-    { id: "LES", label: "Les", color: "#2D6A4F" },
-    { id: "GLINA", label: "Glina", color: "#9C422B" },
-    { id: "VOLNA", label: "Volna", color: "#4F8A3B" },
-    { id: "ZITO", label: "Žito", color: "#B58316" },
-    { id: "RUDA", label: "Ruda", color: "#4B5563" }
+    { id: "LES", label: "Les", color: "#2D6A4F", icon: "🪵" },
+    { id: "GLINA", label: "Glina", color: "#9C422B", icon: "🧱" },
+    { id: "VOLNA", label: "Volna", color: "#4F8A3B", icon: "🐑" },
+    { id: "ZITO", label: "Žito", color: "#B58316", icon: "🌾" },
+    { id: "RUDA", label: "Ruda", color: "#4B5563", icon: "⛰️" }
   ];
 
   const COLORS = [
     { id: "RDECA", label: "Rdeča", hex: "#E53935" },
     { id: "MODRA", label: "Modra", hex: "#1E88E5" },
     { id: "ORANZNA", label: "Oranžna", hex: "#FB8C00" },
-    { id: "ZELENA", label: "Zelena", hex: "#43A047" }
+    { id: "ZELENA", label: "Bela", hex: "#ECEFF1" }
   ];
 
   const PHASE_LABELS = {
@@ -80,6 +80,14 @@
     lastIncomingTradeId: null,
     wasMustDiscard: false,
     wasGameOver: false,
+    hasHandBaseline: false,
+    prevResources: {},
+    prevDevCount: 0,
+    prevVp: null,
+    prevKnights: null,
+    prevBonuses: { road: false, army: false },
+    wasActionCardVisible: false,
+    resCardNodes: {},
     board: null,
     hand: null,
     discardSel: {},
@@ -173,6 +181,7 @@
     openRulesGameBtn: $("open-rules-game-btn"),
     rulesModal: $("rules-modal"),
     closeRulesBtn: $("close-rules-btn"),
+    fxLayer: $("fx-layer"),
     toast: $("toast")
   };
 
@@ -205,6 +214,13 @@
     return {
       unlock() { getCtx(); },
       yourTurn() { tone(659.25, 0, 0.14, 0.12); tone(880.0, 0.11, 0.22, 0.14); },
+      cardGain() { tone(587.33, 0, 0.11, 0.10); tone(880.0, 0.08, 0.16, 0.11); },
+      cardLoss() { tone(329.63, 0, 0.12, 0.09, "sine"); tone(220.0, 0.08, 0.18, 0.09, "sine"); },
+      devCard() {
+        tone(523.25, 0, 0.12, 0.10);
+        tone(659.25, 0.08, 0.14, 0.10);
+        tone(987.77, 0.16, 0.22, 0.11);
+      },
       tradeOffer() { tone(587.33, 0, 0.12, 0.11); tone(783.99, 0.1, 0.18, 0.12); },
       discardAlert() { tone(220, 0, 0.16, 0.14, "sawtooth"); tone(196, 0.16, 0.2, 0.14, "sawtooth"); },
       error() { tone(165, 0, 0.15, 0.13, "sine"); },
@@ -213,6 +229,195 @@
       }
     };
   })();
+
+  function vibrate(pattern) {
+    if (navigator.vibrate) {
+      try { navigator.vibrate(pattern); } catch (_) {}
+    }
+  }
+
+  function restartAnim(node, className, durationMs) {
+    if (!node) return;
+    if (!node._animTimers) node._animTimers = {};
+    if (node._animTimers[className]) {
+      clearTimeout(node._animTimers[className]);
+    }
+    node.classList.remove(className);
+    void node.offsetWidth;
+    node.classList.add(className);
+    node._animTimers[className] = setTimeout(() => {
+      node.classList.remove(className);
+      delete node._animTimers[className];
+    }, durationMs);
+  }
+
+  function spawnDeltaBadge(anchorEl, text, isGain) {
+    if (!anchorEl || !el.fxLayer) return;
+    const rect = anchorEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const badge = document.createElement("div");
+    badge.className = "delta-badge " + (isGain ? "gain" : "loss");
+    badge.textContent = text;
+    badge.style.left = `${rect.left + rect.width * 0.5}px`;
+    badge.style.top = `${rect.top + rect.height * 0.25}px`;
+    el.fxLayer.appendChild(badge);
+    setTimeout(() => badge.remove(), 980);
+  }
+
+  function spawnEdgeFlash(isGain) {
+    if (!el.fxLayer) return;
+    const flash = document.createElement("div");
+    flash.className = "edge-flash " + (isGain ? "gain" : "loss");
+    el.fxLayer.appendChild(flash);
+    setTimeout(() => flash.remove(), 980);
+  }
+
+  function spawnFlyingCardBatch(items, direction) {
+    if (!el.fxLayer || !items.length) return;
+    const isIn = direction === "in";
+    const sign = isIn ? "+" : "-";
+    const totalAmount = items.reduce((sum, it) => sum + it.amount, 0);
+
+    const cardsToAnimate = [];
+    if (totalAmount <= 5) {
+      items.forEach((it) => {
+        for (let k = 0; k < it.amount; k++) {
+          cardsToAnimate.push({
+            res: it.res,
+            cardEl: it.cardEl,
+            badgeText: `${sign}1`
+          });
+        }
+      });
+    } else {
+      items.forEach((it) => {
+        cardsToAnimate.push({
+          res: it.res,
+          cardEl: it.cardEl,
+          badgeText: `${sign}${it.amount}`
+        });
+      });
+    }
+
+    const n = cardsToAnimate.length;
+    const vw = window.innerWidth || 360;
+    const vh = window.innerHeight || 720;
+    const cardW = 104;
+    const cardH = 146;
+    const halfW = cardW * 0.5;
+    const halfH = cardH * 0.5;
+    const fanStep = n > 1 ? Math.min(68, (vw - 140) / (n - 1)) : 0;
+    const midY = Math.max(110, vh * 0.34) - halfH;
+
+    cardsToAnimate.forEach((entry, idx) => {
+      const rect = entry.cardEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const offsetIdx = idx - (n - 1) * 0.5;
+      const midX = Math.max(10, Math.min(vw - cardW - 10, vw * 0.5 + offsetIdx * fanStep - halfW));
+      const slotX = rect.left + rect.width * 0.5 - halfW;
+      const slotY = rect.top + rect.height * 0.5 - halfH;
+
+      const rot0 = (isIn ? -16 : 0) + offsetIdx * 4;
+      const rotm = offsetIdx * 7;
+      const rot1 = isIn ? 0 : (offsetIdx * 10 + 12);
+
+      const x0 = isIn ? (midX + offsetIdx * 20) : slotX;
+      const y0 = isIn ? -170 : slotY;
+      const x1 = isIn ? slotX : (midX + offsetIdx * 35);
+      const y1 = isIn ? slotY : -180;
+      const delayMs = idx * (isIn ? 100 : 90);
+      const durationMs = isIn ? 1260 : 1120;
+
+      setTimeout(() => {
+        if (!el.fxLayer) return;
+        const card = document.createElement("div");
+        card.className = "fly-card " + (isIn ? "fly-in" : "fly-out");
+        card.style.background = entry.res.color;
+        card.style.setProperty("--x0", `${x0.toFixed(1)}px`);
+        card.style.setProperty("--y0", `${y0.toFixed(1)}px`);
+        card.style.setProperty("--mx", `${midX.toFixed(1)}px`);
+        card.style.setProperty("--my", `${midY.toFixed(1)}px`);
+        card.style.setProperty("--x1", `${x1.toFixed(1)}px`);
+        card.style.setProperty("--y1", `${y1.toFixed(1)}px`);
+        card.style.setProperty("--rot0", `${rot0.toFixed(1)}deg`);
+        card.style.setProperty("--rotm", `${rotm.toFixed(1)}deg`);
+        card.style.setProperty("--rot1", `${rot1.toFixed(1)}deg`);
+        card.innerHTML =
+          `<div class="fly-card-badge">${entry.badgeText}</div>` +
+          `<div class="fly-card-icon">${entry.res.icon || ""}</div>` +
+          `<div class="fly-card-label">${escapeHtml(entry.res.label)}</div>`;
+        el.fxLayer.appendChild(card);
+        setTimeout(() => card.remove(), durationMs);
+      }, delayMs);
+    });
+
+    items.forEach((it, gIdx) => {
+      const slotFeedbackDelay = isIn ? (920 + Math.min(gIdx, 3) * 80) : 0;
+      setTimeout(() => {
+        if (isIn) {
+          restartAnim(it.cardEl, "anim-gain", 680);
+          restartAnim(it.countEl, "anim-count-pop", 420);
+          spawnDeltaBadge(it.cardEl, `+${it.amount}`, true);
+        } else {
+          restartAnim(it.cardEl, "anim-loss", 560);
+          restartAnim(it.countEl, "anim-count-pop", 420);
+          spawnDeltaBadge(it.cardEl, `-${it.amount}`, false);
+        }
+      }, slotFeedbackDelay);
+    });
+  }
+
+  function spawnConfetti() {
+    if (!el.fxLayer) return;
+    const colors = ["#E6B84C", "#81C784", "#64B5F6", "#EF5350", "#FFB74D", "#FFFFFF"];
+    const w = window.innerWidth || 360;
+    for (let i = 0; i < 28; i++) {
+      const piece = document.createElement("div");
+      piece.className = "confetti-piece";
+      piece.style.left = `${(Math.random() * (w - 16) + 8).toFixed(1)}px`;
+      piece.style.background = colors[i % colors.length];
+      piece.style.animationDelay = `${(Math.random() * 0.45).toFixed(2)}s`;
+      piece.style.setProperty("--dur", `${(1.8 + Math.random() * 0.8).toFixed(2)}s`);
+      piece.style.setProperty("--spin", `${Math.round((Math.random() > 0.5 ? 1 : -1) * (360 + Math.random() * 360))}deg`);
+      el.fxLayer.appendChild(piece);
+      setTimeout(() => piece.remove(), 2900);
+    }
+  }
+
+  function ensureResourceGrid() {
+    if (Object.keys(state.resCardNodes).length === RESOURCES.length) return;
+    el.resourceGrid.innerHTML = "";
+    RESOURCES.forEach((r) => {
+      const card = document.createElement("div");
+      card.className = "res-card is-empty";
+      card.style.background = r.color;
+      card.innerHTML =
+        `<div class="res-icon">${r.icon}</div>` +
+        `<div class="res-count">0</div>` +
+        `<div class="res-name">${r.label}</div>`;
+      el.resourceGrid.appendChild(card);
+      state.resCardNodes[r.id] = {
+        card,
+        countEl: card.querySelector(".res-count")
+      };
+    });
+  }
+
+  function resetAnimationState() {
+    state.wasMyTurn = false;
+    state.lastIncomingTradeId = null;
+    state.wasMustDiscard = false;
+    state.wasGameOver = false;
+    state.hasHandBaseline = false;
+    state.prevResources = {};
+    state.prevDevCount = 0;
+    state.prevVp = null;
+    state.prevKnights = null;
+    state.prevBonuses = { road: false, army: false };
+    state.wasActionCardVisible = false;
+    if (el.fxLayer) el.fxLayer.innerHTML = "";
+  }
 
   let toastTimer = null;
   function showToast(msg) {
@@ -336,6 +541,7 @@
     state.hand = null;
     state.playerId = null;
     localStorage.removeItem("on_playerId");
+    resetAnimationState();
     el.connectStatus.textContent = "";
     render();
   }
@@ -375,6 +581,7 @@
     el.controllerView.classList.toggle("hidden", !inActiveGame);
 
     if (!inActiveGame) {
+      resetAnimationState();
       const inLobby = Boolean(state.connected && board && board.phase === "LOBBY");
       el.joinCard.classList.toggle("hidden", inLobby);
       el.lobbyCard.classList.toggle("hidden", !inLobby);
@@ -411,19 +618,37 @@
 
     if (isMyTurn && !state.wasMyTurn && board.phase !== "KONEC_IGRE") {
       PhoneSfx.yourTurn();
+      restartAnim(el.playerHeader, "anim-turn-start", 950);
+      vibrate([35, 45, 35]);
     }
     state.wasMyTurn = isMyTurn;
 
     const totalVp = hand ? hand.skupneTockeZmage : (me ? me.javneTockeZmage : 0);
+    const knightsCount = me ? me.odigraniVitezi : 0;
     el.statVp.textContent = `${totalVp} / 10`;
-    el.statKnights.textContent = String(me ? me.odigraniVitezi : 0);
+    el.statKnights.textContent = String(knightsCount);
+
+    if (state.hasHandBaseline) {
+      if (state.prevVp !== null && totalVp > state.prevVp) {
+        restartAnim(el.statVp, "anim-vp-up", 650);
+        spawnDeltaBadge(el.statVp, `+${totalVp - state.prevVp} TZ`, true);
+      }
+      if (state.prevKnights !== null && knightsCount > state.prevKnights) {
+        restartAnim(el.statKnights, "anim-vp-up", 550);
+      }
+    }
+
+    const hasRoadBonus = Boolean(me && me.imaNajdaljsoCesto);
+    const hasArmyBonus = Boolean(me && me.imaNajvecjoVojsko);
+    const earnedRoad = state.hasHandBaseline && hasRoadBonus && !state.prevBonuses.road;
+    const earnedArmy = state.hasHandBaseline && hasArmyBonus && !state.prevBonuses.army;
 
     el.statBonuses.innerHTML = "";
-    if (me && me.imaNajdaljsoCesto) {
-      el.statBonuses.innerHTML += `<span class="bonus-tag">Najdaljša cesta (+2)</span>`;
+    if (hasRoadBonus) {
+      el.statBonuses.innerHTML += `<span class="bonus-tag${earnedRoad ? " anim-pop" : ""}">Najdaljša cesta (+2)</span>`;
     }
-    if (me && me.imaNajvecjoVojsko) {
-      el.statBonuses.innerHTML += `<span class="bonus-tag">Največja vojska (+2)</span>`;
+    if (hasArmyBonus) {
+      el.statBonuses.innerHTML += `<span class="bonus-tag${earnedArmy ? " anim-pop" : ""}">Največja vojska (+2)</span>`;
     }
 
     el.phaseTitle.textContent = PHASE_LABELS[board.phase] || board.phase;
@@ -444,23 +669,52 @@
     el.phaseHint.textContent = hint;
     el.cancelIntentBtn.classList.toggle("hidden", !(isMyTurn && board.phase === "GLAVNA_FAZA" && board.activeBuildIntent !== "NONE"));
 
-    // Resources
+    // Resources (persistent DOM nodes + prominent flying card animations)
+    ensureResourceGrid();
     let totalRes = 0;
-    el.resourceGrid.innerHTML = "";
+    const gainItems = [];
+    const lossItems = [];
+
     RESOURCES.forEach((r) => {
       const cnt = resources[r.id] || 0;
       totalRes += cnt;
-      const card = document.createElement("div");
-      card.className = "res-card";
-      card.style.background = r.color;
-      card.innerHTML = `<div class="res-count">${cnt}</div><div class="res-name">${r.label}</div>`;
-      el.resourceGrid.appendChild(card);
+      const node = state.resCardNodes[r.id];
+      if (!node) return;
+      node.countEl.textContent = String(cnt);
+      node.card.classList.toggle("is-empty", cnt === 0);
+
+      if (state.hasHandBaseline && hand) {
+        const prevCnt = state.prevResources[r.id] || 0;
+        const delta = cnt - prevCnt;
+        if (delta > 0) {
+          gainItems.push({ res: r, cardEl: node.card, countEl: node.countEl, amount: delta });
+        } else if (delta < 0) {
+          lossItems.push({ res: r, cardEl: node.card, countEl: node.countEl, amount: -delta });
+        }
+      }
     });
     el.resTotal.textContent = String(totalRes);
+
+    if (gainItems.length > 0) {
+      spawnEdgeFlash(true);
+      spawnFlyingCardBatch(gainItems, "in");
+      PhoneSfx.cardGain();
+      vibrate(25);
+    }
+    if (lossItems.length > 0) {
+      if (gainItems.length === 0) spawnEdgeFlash(false);
+      spawnFlyingCardBatch(lossItems, "out");
+      PhoneSfx.cardLoss();
+      vibrate([18, 28, 18]);
+    }
 
     // Actions
     const showActionCard = isMyTurn && (board.phase === "MET_KOCK" || board.phase === "GLAVNA_FAZA");
     el.actionCard.classList.toggle("hidden", !showActionCard);
+    if (showActionCard && !state.wasActionCardVisible) {
+      restartAnim(el.actionCard, "card-enter", 300);
+    }
+    state.wasActionCardVisible = showActionCard;
     el.rollDiceBtn.classList.toggle("hidden", !(isMyTurn && board.phase === "MET_KOCK"));
     el.mainPhaseActions.classList.toggle("hidden", !(isMyTurn && board.phase === "GLAVNA_FAZA"));
 
@@ -491,6 +745,7 @@
 
     // Dev Cards
     const cards = (hand && hand.razvojneKarte) ? hand.razvojneKarte : [];
+    const gainedDevCount = state.hasHandBaseline ? Math.max(0, cards.length - state.prevDevCount) : 0;
     el.devCount.textContent = String(cards.length);
     el.devCardsList.innerHTML = "";
     if (cards.length === 0) {
@@ -500,14 +755,15 @@
         (board.phase === "MET_KOCK" || board.phase === "GLAVNA_FAZA") &&
         !board.playedDevCardThisTurn;
 
-      cards.forEach((c) => {
+      cards.forEach((c, idx) => {
         const info = DEV_INFO[c.type] || { title: c.type, desc: "" };
         const isVp = c.type === "TOCKA_ZMAGE";
         const boughtThisTurn = c.boughtOnTurn >= board.turnNumber;
         const playable = canPlayTurn && !isVp && !boughtThisTurn;
+        const isNewlyDealt = gainedDevCount > 0 && idx >= cards.length - gainedDevCount;
 
         const item = document.createElement("div");
-        item.className = "dev-item";
+        item.className = "dev-item" + (isNewlyDealt ? " anim-deal" : "");
         const left = document.createElement("div");
         left.innerHTML = `<div class="dev-title">${info.title}</div><div class="dev-desc">${info.desc}</div>` +
           ((boughtThisTurn && !isVp) ? `<div class="dev-wait">Kupljena v tem krogu (na voljo v naslednjem)</div>` : "");
@@ -523,6 +779,10 @@
         }
         el.devCardsList.appendChild(item);
       });
+      if (gainedDevCount > 0) {
+        PhoneSfx.devCard();
+        vibrate(30);
+      }
     }
 
     // Mandatory discard modal
@@ -567,6 +827,10 @@
     const isGameOver = board.phase === "KONEC_IGRE";
     if (isGameOver && !state.wasGameOver) {
       PhoneSfx.victory();
+      if (board.winnerId === pid) {
+        spawnConfetti();
+        vibrate([60, 50, 90]);
+      }
     }
     state.wasGameOver = isGameOver;
     el.victoryModal.classList.toggle("hidden", !isGameOver);
@@ -576,6 +840,17 @@
         ? "Čestitke! Zmagal si!"
         : `Zmagal je ${winner ? winner.ime : "soigralec"}.`;
       el.victoryVp.textContent = `Tvoje skupne točke zmage: ${totalVp}`;
+    }
+
+    if (hand) {
+      const snap = {};
+      RESOURCES.forEach((r) => { snap[r.id] = resources[r.id] || 0; });
+      state.prevResources = snap;
+      state.prevDevCount = cards.length;
+      state.prevVp = totalVp;
+      state.prevKnights = knightsCount;
+      state.prevBonuses = { road: hasRoadBonus, army: hasArmyBonus };
+      state.hasHandBaseline = true;
     }
 
     if (!el.tradeModal.classList.contains("hidden")) {

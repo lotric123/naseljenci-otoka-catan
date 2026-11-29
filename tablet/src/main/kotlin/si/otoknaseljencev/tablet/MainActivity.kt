@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
                 val robberPrompt by vm.robberVictimPrompt.collectAsState()
                 val isSfxMuted by vm.isSfxMuted.collectAsState()
                 val isMusicMuted by vm.isMusicMuted.collectAsState()
+                val boardRotationMode by vm.boardRotationMode.collectAsState()
                 val lifecycleOwner = LocalLifecycleOwner.current
 
                 DisposableEffect(lifecycleOwner, vm) {
@@ -87,6 +88,8 @@ class MainActivity : ComponentActivity() {
                         isMusicMuted = isMusicMuted,
                         onToggleSfx = vm::toggleSfxMute,
                         onToggleMusic = vm::toggleMusicMute,
+                        boardRotationMode = boardRotationMode,
+                        onToggleBoardRotationMode = vm::toggleBoardRotationMode,
                         onHostCommand = vm::applyHostCommand,
                         onReturnToLobby = vm::returnToLobby,
                         onDismissError = vm::clearHostError
