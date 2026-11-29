@@ -29,6 +29,7 @@ import si.otoknaseljencev.shared.protocol.DevCardParams
 import si.otoknaseljencev.shared.protocol.ServerMessage
 import si.otoknaseljencev.shared.protocol.StateProjector
 import si.otoknaseljencev.shared.protocol.ValidBuildTargets
+import si.otoknaseljencev.tablet.audio.BackgroundMusicManager
 import si.otoknaseljencev.tablet.audio.SoundEffect
 import si.otoknaseljencev.tablet.audio.TableSoundManager
 import si.otoknaseljencev.tablet.network.GameWebSocketServer
@@ -46,9 +47,14 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
     private val storage = GameStateStorage(application)
     private val nsdAdvertiser = NsdAdvertiser(application)
     private val soundManager = TableSoundManager(application, viewModelScope)
+    private val musicManager = BackgroundMusicManager(application, viewModelScope)
     private val stateMutex = Mutex()
 
     val isSoundMuted: StateFlow<Boolean> = soundManager.isMuted
+
+    init {
+        musicManager.setMuted(soundManager.isMuted.value)
+    }
 
     private val _gameState = MutableStateFlow(GameEngine.createLobbyState())
     val gameState: StateFlow<GameState> = _gameState.asStateFlow()
@@ -144,8 +150,9 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
             when (result) {
                 is EngineResult.Failure -> replyError(result.reasonSl)
                 is EngineResult.Success -> {
-                    val pushUndo = command !is ClientCommand.SelectBuildIntent
-                    commitState(result.state, pushUndo = pushUndo, persist = true)
+                    val isDiceRoll = command is ClientCommand.RollDice
+                    val pushUndo = command !is ClientCommand.SelectBuildIntent && !isDiceRoll
+                    commitState(result.state, pushUndo = pushUndo, persist = true, clearUndo = isDiceRoll)
                     playSoundsForTransition(current, command, result.state)
                 }
             }
@@ -156,9 +163,13 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
         nextState: GameState,
         pushUndo: Boolean,
         persist: Boolean,
+        clearUndo: Boolean = false,
         botDelayMs: Long = 650L
     ) {
-        if (pushUndo) {
+        if (clearUndo) {
+            undoStack.clear()
+            _undoCount.value = 0
+        } else if (pushUndo) {
             if (undoStack.size >= maxUndoDepth) {
                 undoStack.removeFirst()
             }
@@ -189,8 +200,15 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
                 val cmd = BotEngine.decideNextCommand(current, botId) ?: return@withLock
                 when (val res = GameEngine.applyCommand(current, cmd)) {
                     is EngineResult.Success -> {
-                        val nextDelay = if (cmd is ClientCommand.RollDice) 1050L else 650L
-                        commitState(res.state, pushUndo = true, persist = true, botDelayMs = nextDelay)
+                        val isDiceRoll = cmd is ClientCommand.RollDice
+                        val nextDelay = if (isDiceRoll) 1650L else 650L
+                        commitState(
+                            res.state,
+                            pushUndo = !isDiceRoll,
+                            persist = true,
+                            clearUndo = isDiceRoll,
+                            botDelayMs = nextDelay
+                        )
                         playSoundsForTransition(current, cmd, res.state)
                     }
                     is EngineResult.Failure -> Unit
@@ -280,7 +298,7 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
                         undoStack.clear()
                         _undoCount.value = 0
                         commitState(res.state, pushUndo = false, persist = true)
-                        soundManager.play(SoundEffect.GAME_START)
+                        soundManager.play(SoundEffect.TURN_START)
                     }
                 }
             }
@@ -313,7 +331,7 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
                 _undoCount.value = undoStack.size
                 _robberVictimPrompt.value = null
                 commitState(previous, pushUndo = false, persist = previous.phase != GamePhase.LOBBY, botDelayMs = 1500L)
-                soundManager.play(SoundEffect.UNDO)
+                soundManager.play(SoundEffect.UI_CLICK)
             }
         }
     }
@@ -388,6 +406,15 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleSoundMute() {
         soundManager.toggleMute()
+        musicManager.setMuted(soundManager.isMuted.value)
+    }
+
+    fun onAppForegrounded() {
+        musicManager.onForeground()
+    }
+
+    fun onAppBackgrounded() {
+        musicManager.onBackground()
     }
 
     fun applyHostCommand(command: ClientCommand) {
@@ -401,8 +428,9 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
                         soundManager.play(SoundEffect.ERROR)
                     }
                     is EngineResult.Success -> {
-                        val pushUndo = command !is ClientCommand.SelectBuildIntent
-                        commitState(res.state, pushUndo = pushUndo, persist = true)
+                        val isDiceRoll = command is ClientCommand.RollDice
+                        val pushUndo = command !is ClientCommand.SelectBuildIntent && !isDiceRoll
+                        commitState(res.state, pushUndo = pushUndo, persist = true, clearUndo = isDiceRoll)
                         playSoundsForTransition(prev, command, res.state)
                     }
                 }
@@ -421,23 +449,30 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
             nextSum > prevSum
         }
 
+        val claimedSpecialAward = nextState.players.any { (id, nextP) ->
+            val prevP = prevState.players[id] ?: return@any false
+            (!prevP.imaNajdaljsoCesto && nextP.imaNajdaljsoCesto) ||
+                (!prevP.imaNajvecjoVojsko && nextP.imaNajvecjoVojsko)
+        }
+        val justWon = prevState.phase != GamePhase.KONEC_IGRE && nextState.phase == GamePhase.KONEC_IGRE
+
         val sequence = buildList {
             when (command) {
                 is ClientCommand.RollDice -> {
                     add(0L to SoundEffect.DICE_ROLL)
                     if (nextState.lastDiceRoll?.sum == 7) {
-                        add(460L to SoundEffect.ROBBER_SEVEN)
+                        add(850L to SoundEffect.ROBBER_SEVEN)
                     } else {
                         gainedResources.forEachIndexed { idx, res ->
-                            add((480L + idx * 250L) to SoundEffect.forResource(res))
+                            add((850L + idx * 480L) to SoundEffect.forResource(res))
                         }
                     }
                 }
                 is ClientCommand.BuildRoad -> add(0L to SoundEffect.BUILD_ROAD)
                 is ClientCommand.BuildSettlement -> {
                     add(0L to SoundEffect.BUILD_SETTLEMENT)
-                    gainedResources.forEachIndexed { idx, res ->
-                        add((360L + idx * 230L) to SoundEffect.forResource(res))
+                    if (gainedResources.isNotEmpty()) {
+                        add(650L to SoundEffect.RESOURCE_RECEIVE)
                     }
                 }
                 is ClientCommand.UpgradeToCity -> add(0L to SoundEffect.BUILD_CITY)
@@ -450,22 +485,40 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
                             SoundEffect.PLAY_DEV_CARD
                         }
                     )
+                    if ((command.cardType == DevCardType.LETO_OBILJA || command.cardType == DevCardType.MONOPOL) &&
+                        gainedResources.isNotEmpty()
+                    ) {
+                        add(650L to SoundEffect.RESOURCE_RECEIVE)
+                    }
                 }
-                is ClientCommand.MoveRobber -> add(0L to SoundEffect.ROBBER_MOVE)
+                is ClientCommand.MoveRobber -> {
+                    add(0L to SoundEffect.ROBBER_MOVE)
+                    val prevCards = prevState.players[command.playerId]?.totalResources() ?: 0
+                    val nextCards = nextState.players[command.playerId]?.totalResources() ?: 0
+                    if (nextCards > prevCards) {
+                        add(500L to SoundEffect.ROBBER_STEAL)
+                    }
+                }
                 is ClientCommand.DiscardCards -> add(0L to SoundEffect.DISCARD)
                 is ClientCommand.ProposeTrade -> add(0L to SoundEffect.TRADE_PROPOSED)
                 is ClientCommand.RespondTrade -> {
-                    if (command.accepted) add(0L to SoundEffect.TRADE_COMPLETE)
+                    add(0L to if (command.accepted) SoundEffect.TRADE_COMPLETE else SoundEffect.TRADE_DECLINED)
                 }
+                is ClientCommand.CancelTrade -> add(0L to SoundEffect.TRADE_DECLINED)
                 is ClientCommand.BankTrade -> add(0L to SoundEffect.TRADE_COMPLETE)
-                is ClientCommand.EndTurn -> add(0L to SoundEffect.END_TURN)
-                is ClientCommand.JoinGame,
-                is ClientCommand.CancelTrade,
-                is ClientCommand.SelectBuildIntent -> Unit
+                is ClientCommand.SelectBuildIntent -> add(0L to SoundEffect.UI_CLICK)
+                is ClientCommand.EndTurn -> {
+                    add(0L to SoundEffect.END_TURN)
+                    add(320L to SoundEffect.TURN_START)
+                }
+                is ClientCommand.JoinGame -> Unit
             }
 
-            if (prevState.phase != GamePhase.KONEC_IGRE && nextState.phase == GamePhase.KONEC_IGRE) {
-                add(500L to SoundEffect.VICTORY)
+            if (claimedSpecialAward && !justWon) {
+                add(700L to SoundEffect.SPECIAL_AWARD)
+            }
+            if (justWon) {
+                add(700L to SoundEffect.VICTORY)
             }
         }
 
@@ -486,6 +539,7 @@ class TabletViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         botJob?.cancel()
+        musicManager.release()
         soundManager.release()
         nsdAdvertiser.stop()
         wsServer.stop()

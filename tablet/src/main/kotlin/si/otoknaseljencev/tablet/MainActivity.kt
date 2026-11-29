@@ -4,8 +4,12 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import si.otoknaseljencev.shared.model.GamePhase
 import si.otoknaseljencev.tablet.ui.BoardScreen
@@ -29,6 +33,21 @@ class MainActivity : ComponentActivity() {
                 val hostError by vm.hostError.collectAsState()
                 val robberPrompt by vm.robberVictimPrompt.collectAsState()
                 val isSoundMuted by vm.isSoundMuted.collectAsState()
+                val lifecycleOwner = LocalLifecycleOwner.current
+
+                DisposableEffect(lifecycleOwner, vm) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_RESUME -> vm.onAppForegrounded()
+                            Lifecycle.Event.ON_PAUSE -> vm.onAppBackgrounded()
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                    }
+                }
 
                 if (state.phase == GamePhase.LOBBY) {
                     LobbyScreen(

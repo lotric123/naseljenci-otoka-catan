@@ -1,5 +1,6 @@
 package si.otoknaseljencev.tablet.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -8,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import si.otoknaseljencev.shared.model.BoardTopology
 import si.otoknaseljencev.shared.model.BuildingType
 import si.otoknaseljencev.shared.model.GameState
@@ -64,11 +67,25 @@ fun HexBoardCanvas(
         label = "pulse_alpha"
     )
 
+    val rolledFlash = remember { Animatable(0f) }
+    val rolledNumber = state.lastDiceRoll?.takeIf { it.sum != 7 }?.sum
+    LaunchedEffect(state.lastDiceRoll?.rollSequence) {
+        val roll = state.lastDiceRoll ?: return@LaunchedEffect
+        rolledFlash.snapTo(0f)
+        if (roll.sum != 7) {
+            delay(450L)
+            repeat(3) {
+                rolledFlash.animateTo(1f, animationSpec = tween(210))
+                rolledFlash.animateTo(0f, animationSpec = tween(210))
+            }
+        }
+    }
+
     Canvas(
         modifier = modifier.pointerInput(validTargets, canvasSize) {
             detectTapGestures { tapOffset ->
                 if (canvasSize.width == 0 || canvasSize.height == 0) return@detectTapGestures
-                val hexSizePx = min(canvasSize.width / 11.2f, canvasSize.height / 10.4f)
+                val hexSizePx = computeHexSizePx(canvasSize.width.toFloat(), canvasSize.height.toFloat())
                 val centerX = canvasSize.width / 2f
                 val centerY = canvasSize.height / 2f
                 val ux = ((tapOffset.x - centerX) / hexSizePx).toDouble()
@@ -118,7 +135,7 @@ fun HexBoardCanvas(
         }
     ) {
         canvasSize = IntSize(size.width.toInt(), size.height.toInt())
-        val hexSizePx = min(size.width / 11.2f, size.height / 10.4f)
+        val hexSizePx = computeHexSizePx(size.width, size.height)
         val center = Offset(size.width / 2f, size.height / 2f)
 
         fun toScreen(ux: Double, uy: Double): Offset =
@@ -152,6 +169,23 @@ fun HexBoardCanvas(
             val tileCenter = toScreen(tx, ty)
             drawTerrainAccent(tile.type, tileCenter, hexSizePx)
 
+            // Rolled number flash highlight
+            val flashAlpha = rolledFlash.value
+            val isRolledTile = rolledNumber != null &&
+                tile.numberToken == rolledNumber &&
+                tile.coord != state.robber.tileCoord
+            if (isRolledTile && flashAlpha > 0.01f) {
+                drawPath(
+                    hexPath,
+                    color = Color(0xFFFFEE58).copy(alpha = 0.42f * flashAlpha)
+                )
+                drawPath(
+                    buildHexPath(tile.coord, hexSizePx * 0.91f, center),
+                    color = Color(0xFFFFF59D).copy(alpha = 0.95f * flashAlpha),
+                    style = Stroke(width = 7f)
+                )
+            }
+
             // Valid robber highlight
             if (tile.coord in validTargets.tiles) {
                 val targetPath = buildHexPath(tile.coord, hexSizePx * 0.90f, center)
@@ -165,6 +199,14 @@ fun HexBoardCanvas(
             // Number token
             tile.numberToken?.let { number ->
                 val isRobbed = state.robber.tileCoord == tile.coord
+                if (isRolledTile && flashAlpha > 0.01f) {
+                    drawCircle(
+                        color = Color(0xFFFFF59D).copy(alpha = 0.85f * flashAlpha),
+                        radius = hexSizePx * (0.32f + 0.08f * flashAlpha),
+                        center = tileCenter,
+                        style = Stroke(width = 4.5f)
+                    )
+                }
                 drawNumberToken(
                     center = tileCenter,
                     number = number,
@@ -185,12 +227,12 @@ fun HexBoardCanvas(
             val mid = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
             val outVec = mid - center
             val outLen = hypot(outVec.x.toDouble(), outVec.y.toDouble()).toFloat().coerceAtLeast(1f)
-            val badgePos = mid + Offset(outVec.x / outLen, outVec.y / outLen) * (hexSizePx * 0.72f)
+            val badgePos = mid + Offset(outVec.x / outLen, outVec.y / outLen) * (hexSizePx * 0.64f)
 
             drawLine(Color(0xFF8D6E63), p1, badgePos, strokeWidth = 4f)
             drawLine(Color(0xFF8D6E63), p2, badgePos, strokeWidth = 4f)
 
-            val badgeRadius = hexSizePx * 0.33f
+            val badgeRadius = hexSizePx * 0.30f
             drawCircle(color = portBadgeColor(port.type), radius = badgeRadius, center = badgePos)
             drawCircle(
                 color = Color(0xFFF6E7C1),
@@ -284,6 +326,9 @@ fun HexBoardCanvas(
         drawRobberPawn(robberCenter, hexSizePx * 0.24f)
     }
 }
+
+private fun computeHexSizePx(width: Float, height: Float): Float =
+    min(width / 9.85f, height / 9.15f)
 
 private fun buildHexPath(coord: HexCoord, hexSizePx: Float, center: Offset): Path {
     val (cx, cy) = coord.toPixel(hexSizePx.toDouble())

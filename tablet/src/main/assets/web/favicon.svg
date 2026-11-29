@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <rect width="108" height="108" rx="22" fill="#0B2E45"/>
+  <circle cx="54" cy="54" r="42" fill="#144D70"/>
+  <polygon points="54,18 85.2,36 85.2,72 54,90 22.8,72 22.8,36" fill="#E6B84C"/>
+  <polygon points="54,23 80.8,38.5 80.8,69.5 54,85 27.2,69.5 27.2,38.5" fill="#E0A82E"/>
+  <polygon points="30,62 46,35 55,48 64,37 78,62" fill="#5C6672"/>
+  <path d="M27.2,59 Q43,53 55,58 Q68,62 80.8,55 L80.8,69.5 L54,85 L27.2,69.5 Z" fill="#2D6A4F"/>
+  <line x1="54" y1="65" x2="68" y2="74" stroke="#F7D57E" stroke-width="5" stroke-linecap="round"/>
+  <polygon points="54,39 69,50.5 66,50.5 66,66 42,66 42,50.5 39,50.5" fill="#D94B38" stroke="#FFF7E2" stroke-width="2.5" stroke-linejoin="round"/>
+</svg>

@@ -1,14 +1,21 @@
 package si.otoknaseljencev.tablet.ui
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,16 +46,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import si.otoknaseljencev.shared.model.DiceRoll
 import si.otoknaseljencev.shared.model.GamePhase
 import si.otoknaseljencev.shared.model.GameState
@@ -97,8 +112,8 @@ fun BoardScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(82.dp)
-                    .padding(horizontal = 110.dp, vertical = 6.dp),
+                    .height(76.dp)
+                    .padding(horizontal = 110.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -125,7 +140,7 @@ fun BoardScreen(
                 // Left Edge (90° rotated)
                 Column(
                     modifier = Modifier
-                        .width(96.dp)
+                        .width(86.dp)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -157,31 +172,6 @@ fun BoardScreen(
                         onTileTap = onTileTap,
                         modifier = Modifier.fillMaxSize()
                     )
-
-                    // Status pill top-left inside board area
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(8.dp),
-                        color = Color(0xCC0D1B2A),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            Text(
-                                text = state.phase.labelSl,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            state.actionLog.lastOrNull()?.let { latest ->
-                                Text(
-                                    text = latest,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFE0E6ED)
-                                )
-                            }
-                        }
-                    }
 
                     // Animated Dice top-right inside board area
                     state.lastDiceRoll?.let { roll ->
@@ -251,7 +241,7 @@ fun BoardScreen(
                 // Right Edge (270° rotated)
                 Column(
                     modifier = Modifier
-                        .width(96.dp)
+                        .width(86.dp)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -274,8 +264,8 @@ fun BoardScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(82.dp)
-                    .padding(horizontal = 110.dp, vertical = 6.dp),
+                    .height(76.dp)
+                    .padding(horizontal = 110.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -293,60 +283,84 @@ fun BoardScreen(
             }
         }
 
-        // Top-Right Host Action Bar (Undo + Fallback Play + Lobby)
-        Row(
+        // Top-Left Fading History Terminal
+        ActionHistoryTerminal(
+            phase = state.phase,
+            actionLog = state.actionLog,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 10.dp, top = 8.dp)
+        )
+
+        // Top-Right Host Action Cluster (2 compact rows, never overlaps top player)
+        Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(end = 10.dp, top = 8.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            OutlinedButton(
-                onClick = { showRulesDialog = true },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("Navodila")
-            }
-            OutlinedButton(
-                onClick = onToggleSound,
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(
-                    imageVector = if (isSoundMuted) {
-                        Icons.AutoMirrored.Filled.VolumeOff
-                    } else {
-                        Icons.AutoMirrored.Filled.VolumeUp
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(
+                    onClick = {
+                        selectedControlPlayerId = null
+                        showFallbackDrawer = true
                     },
-                    contentDescription = if (isSoundMuted) "Vklopi zvok" else "Izklopi zvok",
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(if (isSoundMuted) "Tiho" else "Zvok")
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(34.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    )
+                ) {
+                    Text("Igraj na tablici", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onReturnToLobby,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(34.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                ) {
+                    Text("Avla", fontSize = 12.sp)
+                }
             }
-            OutlinedButton(
-                onClick = onUndo,
-                enabled = undoCount > 0,
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("Razveljavi ($undoCount)")
-            }
-            Button(
-                onClick = {
-                    selectedControlPlayerId = null
-                    showFallbackDrawer = true
-                },
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = MaterialTheme.colorScheme.onSecondary
-                )
-            ) {
-                Text("Igraj na tablici")
-            }
-            OutlinedButton(
-                onClick = onReturnToLobby,
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("Avla")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = onUndo,
+                    enabled = undoCount > 0,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+                ) {
+                    Text("Razveljavi ($undoCount)", fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = onToggleSound,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isSoundMuted) {
+                            Icons.AutoMirrored.Filled.VolumeOff
+                        } else {
+                            Icons.AutoMirrored.Filled.VolumeUp
+                        },
+                        contentDescription = if (isSoundMuted) "Vklopi zvok" else "Izklopi zvok",
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isSoundMuted) "Tiho" else "Zvok", fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = { showRulesDialog = true },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+                ) {
+                    Text("Navodila", fontSize = 11.sp)
+                }
             }
         }
 
@@ -451,6 +465,69 @@ fun BoardScreen(
 }
 
 @Composable
+private fun ActionHistoryTerminal(
+    phase: GamePhase,
+    actionLog: List<String>,
+    modifier: Modifier = Modifier
+) {
+    var idleDimmed by remember { mutableStateOf(false) }
+    LaunchedEffect(actionLog.size, actionLog.lastOrNull()) {
+        idleDimmed = false
+        delay(8000L)
+        idleDimmed = true
+    }
+    val overallAlpha by animateFloatAsState(
+        targetValue = if (idleDimmed) 0.62f else 0.96f,
+        animationSpec = tween(1800),
+        label = "terminal_idle_fade"
+    )
+
+    val recentLogs = remember(actionLog) { actionLog.takeLast(7).reversed() }
+    val rowAlphas = listOf(0.95f, 0.72f, 0.52f, 0.36f, 0.24f, 0.14f, 0.08f)
+
+    Box(
+        modifier = modifier
+            .widthIn(min = 210.dp, max = 268.dp)
+            .graphicsLayer { alpha = overallAlpha }
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xB806131E),
+                        Color(0x6606131E),
+                        Color(0x0006131E)
+                    )
+                )
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = "> ${phase.labelSl}",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            recentLogs.forEachIndexed { idx, line ->
+                val lineAlpha = rowAlphas.getOrElse(idx) { 0.06f }
+                Text(
+                    text = if (idx == 0) "› $line" else "  $line",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
+                    color = Color(0xFFD6E4F0).copy(alpha = lineAlpha),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun RotatedPlayerCard(
     player: PlayerState,
     isActive: Boolean,
@@ -462,6 +539,22 @@ private fun RotatedPlayerCard(
     val outerW = if (isSide) 82.dp else 245.dp
     val outerH = if (isSide) 245.dp else 72.dp
 
+    val borderColor = if (isActive) {
+        val pulseTransition = rememberInfiniteTransition(label = "active_player_border")
+        val animated by pulseTransition.animateColor(
+            initialValue = Color(0xFFFFD600),
+            targetValue = Color(0xFF00E676),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "yellow_green_pulse"
+        )
+        animated
+    } else {
+        Color.White.copy(alpha = 0.25f)
+    }
+
     Box(
         modifier = modifier.size(outerW, outerH),
         contentAlignment = Alignment.Center
@@ -471,8 +564,8 @@ private fun RotatedPlayerCard(
                 .requiredSize(width = 245.dp, height = 72.dp)
                 .graphicsLayer { rotationZ = seat.rotationDegrees }
                 .border(
-                    width = if (isActive) 2.5.dp else 1.dp,
-                    color = if (isActive) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.25f),
+                    width = if (isActive) 4.5.dp else 1.dp,
+                    color = borderColor,
                     shape = RoundedCornerShape(14.dp)
                 )
                 .let { mod -> if (onClick != null) mod.clickable(onClick = onClick) else mod },
@@ -486,9 +579,12 @@ private fun RotatedPlayerCard(
                     .fillMaxSize()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
                             .size(16.dp)
@@ -502,14 +598,16 @@ private fun RotatedPlayerCard(
                             text = player.ime,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         val subtitlePrefix = player.botDifficulty?.let { "Bot ${it.labelSl} • " } ?: ""
                         Text(
                             text = "${subtitlePrefix}Karte: ${player.totalResources()} • Vitez: ${player.odigraniVitezi}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -519,7 +617,9 @@ private fun RotatedPlayerCard(
                         text = "${player.javneTockeZmage} TZ",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     val badges = buildString {
                         if (player.imaNajdaljsoCesto) append("Cesta ")
@@ -529,7 +629,9 @@ private fun RotatedPlayerCard(
                         Text(
                             text = badges,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF81C784)
+                            color = Color(0xFF81C784),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -544,57 +646,97 @@ private fun AnimatedDiceOverlay(
     modifier: Modifier = Modifier
 ) {
     val scale = remember { Animatable(1f) }
+    val rotation = remember { Animatable(0f) }
+    var displayedDie1 by remember(roll.rollSequence) { mutableIntStateOf(roll.die1) }
+    var displayedDie2 by remember(roll.rollSequence) { mutableIntStateOf(roll.die2) }
+    var isRolling by remember(roll.rollSequence) { mutableStateOf(true) }
+
     LaunchedEffect(roll.rollSequence) {
-        scale.snapTo(1.25f)
-        scale.animateTo(1f, animationSpec = tween(350))
+        isRolling = true
+        scale.snapTo(1.32f)
+        rotation.snapTo(-18f)
+
+        val stepDelays = longArrayOf(65L, 70L, 80L, 95L, 110L, 125L, 145L, 165L)
+        val rotTargets = floatArrayOf(15f, -13f, 11f, -8f, 6f, -4f, 2f, 0f)
+        val scaleTargets = floatArrayOf(1.18f, 1.06f, 1.15f, 1.02f, 1.10f, 0.96f, 1.04f, 1.0f)
+
+        for (i in stepDelays.indices) {
+            displayedDie1 = ((roll.die1 + i * 2) % 6) + 1
+            displayedDie2 = ((roll.die2 + i * 3 + 1) % 6) + 1
+            rotation.animateTo(rotTargets[i], animationSpec = tween(stepDelays[i].toInt()))
+            scale.animateTo(scaleTargets[i], animationSpec = tween(stepDelays[i].toInt()))
+        }
+
+        displayedDie1 = roll.die1
+        displayedDie2 = roll.die2
+        isRolling = false
+        scale.snapTo(1.18f)
+        scale.animateTo(1f, animationSpec = tween(220))
     }
 
-    AnimatedContent(
-        targetState = roll,
-        modifier = modifier.graphicsLayer {
-            scaleX = scale.value
-            scaleY = scale.value
-        },
-        label = "dice_overlay"
-    ) { r ->
-        Surface(
-            color = Color(0xE60D1B2A),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.border(1.5.dp, Color(0xFFE6B84C), RoundedCornerShape(14.dp))
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DieBox(r.die1)
-                DieBox(r.die2)
-                Text(
-                    text = "= ${r.sum}",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (r.sum == 7) Color(0xFFEF5350) else Color(0xFFFFD54F)
-                )
+    Surface(
+        color = Color(0xE60D1B2A),
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
             }
+            .border(2.dp, Color(0xFFE6B84C), RoundedCornerShape(16.dp))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            DieBox(displayedDie1, rotationDeg = rotation.value)
+            DieBox(displayedDie2, rotationDeg = -rotation.value * 0.85f)
+            Text(
+                text = if (isRolling) "…" else "= ${roll.sum}",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (!isRolling && roll.sum == 7) Color(0xFFEF5350) else Color(0xFFFFD54F)
+            )
         }
     }
 }
 
 @Composable
-private fun DieBox(value: Int) {
+private fun DieBox(value: Int, rotationDeg: Float = 0f) {
     Box(
         modifier = Modifier
-            .size(34.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .size(52.dp)
+            .graphicsLayer { rotationZ = rotationDeg }
+            .clip(RoundedCornerShape(11.dp))
             .background(Color(0xFFFDF8EA))
-            .border(1.dp, Color(0xFF4E342E), RoundedCornerShape(8.dp)),
+            .border(2.dp, Color(0xFF4E342E), RoundedCornerShape(11.dp)),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = value.toString(),
-            color = Color(0xFF1E1E1E),
-            fontWeight = FontWeight.ExtraBold,
-            style = MaterialTheme.typography.titleMedium
-        )
+        Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+            val pipRadius = size.minDimension * 0.115f
+            val left = size.width * 0.20f
+            val cx = size.width * 0.50f
+            val right = size.width * 0.80f
+            val top = size.height * 0.20f
+            val cy = size.height * 0.50f
+            val bottom = size.height * 0.80f
+            val pipColor = Color(0xFF1E1E1E)
+
+            val coords = when (value) {
+                1 -> listOf(Offset(cx, cy))
+                2 -> listOf(Offset(left, top), Offset(right, bottom))
+                3 -> listOf(Offset(left, top), Offset(cx, cy), Offset(right, bottom))
+                4 -> listOf(Offset(left, top), Offset(right, top), Offset(left, bottom), Offset(right, bottom))
+                5 -> listOf(Offset(left, top), Offset(right, top), Offset(cx, cy), Offset(left, bottom), Offset(right, bottom))
+                else -> listOf(
+                    Offset(left, top), Offset(right, top),
+                    Offset(left, cy), Offset(right, cy),
+                    Offset(left, bottom), Offset(right, bottom)
+                )
+            }
+            for (pt in coords) {
+                drawCircle(color = pipColor, radius = pipRadius, center = pt)
+            }
+        }
     }
 }

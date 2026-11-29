@@ -70,6 +70,9 @@ class GameWebSocketServer(
                 get("/manifest.webmanifest") {
                     serveAsset(call, "web/manifest.webmanifest", ContentType.parse("application/manifest+json"))
                 }
+                get("/favicon.svg") {
+                    serveAsset(call, "web/favicon.svg", ContentType.Image.SVG)
+                }
                 get("/health") {
                     call.respondText("""{"status":"ok"}""", ContentType.Application.Json)
                 }

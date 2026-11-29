@@ -6,13 +6,23 @@ import org.junit.Test
 import si.otoknaseljencev.shared.model.ResourceType
 import si.otoknaseljencev.tablet.audio.SoundEffect
 import si.otoknaseljencev.tablet.audio.SoundSynthesizer
+import java.io.File
 import kotlin.math.abs
 
 class SoundSynthesizerTest {
 
     @Test
-    fun allSoundEffectsProduceValidNonSilentWavBytes() {
+    fun allSoundEffectsProduceValidNonSilentWavBytesAndHaveAssetFiles() {
+        val assetDir = listOf(
+            File("src/main/assets/SFX/sfx"),
+            File("tablet/src/main/assets/SFX/sfx")
+        ).firstOrNull { it.isDirectory }
+        assertTrue("Missing assets/SFX/sfx directory", assetDir != null)
+
         for (effect in SoundEffect.entries) {
+            val assetFile = File(assetDir!!, effect.assetFileName)
+            assertTrue("Missing WAV asset for $effect: ${assetFile.path}", assetFile.exists() && assetFile.length() > 44L)
+
             val samples = SoundSynthesizer.synthesizeSamples(effect)
             assertTrue("Samples empty for $effect", samples.isNotEmpty())
             val maxAmplitude = samples.maxOf { abs(it) }

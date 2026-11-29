@@ -45,6 +45,10 @@ android {
             excludes += "/META-INF/io.netty.versions.properties"
         }
     }
+
+    androidResources {
+        noCompress += listOf("mp3", "ogg", "wav", "m4a")
+    }
 }
 
 kotlin {

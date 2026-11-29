@@ -17,7 +17,8 @@ class TableSoundManager(
     context: Context,
     scope: CoroutineScope
 ) {
-    private val prefs = context.getSharedPreferences("otok_naseljencev_audio", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("otok_naseljencev_audio", Context.MODE_PRIVATE)
     private val _isMuted = MutableStateFlow(prefs.getBoolean("muted", false))
     val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
 
@@ -25,7 +26,7 @@ class TableSoundManager(
     private val readyIds = ConcurrentHashMap<Int, Boolean>()
 
     private val soundPool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(6)
+        .setMaxStreams(8)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -41,16 +42,26 @@ class TableSoundManager(
             }
         }
 
-        val cacheDir = File(context.cacheDir, "sfx_v1").apply { mkdirs() }
+        val fallbackDir = File(appContext.cacheDir, "sfx_v1").apply { mkdirs() }
         scope.launch(Dispatchers.IO) {
             for (effect in SoundEffect.entries) {
-                runCatching {
-                    val file = File(cacheDir, "${effect.name.lowercase()}.wav")
-                    if (!file.exists() || file.length() <= 44L) {
-                        file.writeBytes(SoundSynthesizer.generateWav(effect))
+                val loadedId = runCatching {
+                    appContext.assets.openFd("SFX/sfx/${effect.assetFileName}").use { afd ->
+                        soundPool.load(afd, 1)
                     }
-                    val id = soundPool.load(file.absolutePath, 1)
-                    soundIds[effect] = id
+                }.getOrNull()
+
+                if (loadedId != null && loadedId > 0) {
+                    soundIds[effect] = loadedId
+                } else {
+                    runCatching {
+                        val file = File(fallbackDir, "${effect.name.lowercase()}.wav")
+                        if (!file.exists() || file.length() <= 44L) {
+                            file.writeBytes(SoundSynthesizer.generateWav(effect))
+                        }
+                        val id = soundPool.load(file.absolutePath, 1)
+                        soundIds[effect] = id
+                    }
                 }
             }
         }
