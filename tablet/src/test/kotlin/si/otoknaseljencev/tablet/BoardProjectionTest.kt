@@ -13,6 +13,8 @@ import si.otoknaseljencev.tablet.ui.BoardSafeInsets
 import si.otoknaseljencev.tablet.ui.RoadOrientation
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 class BoardProjectionTest {
 
@@ -153,5 +155,36 @@ class BoardProjectionTest {
         val (cx, cy) = BoardProjection.computeBoardCenter(w, h, asymmetric)
         assertEquals(600f, cx, 1e-4f)
         assertEquals(440f, cy, 1e-4f)
+    }
+
+    @Test
+    fun tileSpriteTransformScaleCoversAllHexCornersAtEveryAngle() {
+        val (sx0, sy0) = BoardProjection.tileSpriteTransformScale(0f, 1.0f)
+        assertEquals(1.0f, sx0, 1e-4f)
+        assertEquals(1.0f, sy0, 1e-4f)
+        val (sx180, sy180) = BoardProjection.tileSpriteTransformScale(180f, 1.0f)
+        assertEquals(1.0f, sx180, 1e-4f)
+        assertEquals(1.0f, sy180, 1e-4f)
+
+        val cornersX = doubleArrayOf(0.0, 400.0, 400.0, 0.0, -400.0, -400.0)
+        val cornersY = doubleArrayOf(-256.0, -128.0, 128.0, 256.0, 128.0, -128.0)
+
+        for (deg in 0..360 step 5) {
+            val (sx, sy) = BoardProjection.tileSpriteTransformScale(deg.toFloat(), 1.0f)
+            val rad = Math.toRadians(deg.toDouble())
+            val cosA = cos(rad)
+            val sinA = sin(rad)
+            for (i in 0 until 6) {
+                val cx = cornersX[i]
+                val cy = cornersY[i]
+                val u = (cx * cosA + cy * sinA) / sx
+                val v = (-cx * sinA + cy * cosA) / sy
+                assertTrue("Corner $i out of width at $deg deg: |u|=$u", abs(u) <= 400.0 + 1e-2)
+                assertTrue(
+                    "Corner $i outside hex slope at $deg deg: edge=${abs(u) / 800.0 + abs(v) / 256.0}",
+                    abs(u) / 800.0 + abs(v) / 256.0 <= 1.0 + 1e-3
+                )
+            }
+        }
     }
 }

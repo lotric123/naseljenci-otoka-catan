@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -313,28 +314,42 @@ fun HexBoardCanvas(
                 val isoSpriteW = hexSizePx * SQRT_3_F
                 val isoSpriteH = hexSizePx * 2f * BoardProjection.ISO_SCALE_Y.toFloat()
                 val depthPx = hexSizePx * 0.13f
+                val baseDstW = isoSpriteW.roundToInt().coerceAtLeast(1)
+                val baseDstH = isoSpriteH.roundToInt().coerceAtLeast(1)
+                val (seaScaleX, seaScaleY) = BoardProjection.tileSpriteTransformScale(
+                    rotationDeg = viewFacingDeg,
+                    overlapScale = 1.015f
+                )
+                val (tileScaleX, tileScaleY) = BoardProjection.tileSpriteTransformScale(
+                    rotationDeg = viewFacingDeg,
+                    overlapScale = 1.008f
+                )
 
                 // 1. Outer isometric sea ring (18 tiles)
                 val waterSprite = animController.waterFrame() ?: sprites.water
-                val seaOverlapScale = 1.015f
-                val seaDstW = (isoSpriteW * seaOverlapScale).roundToInt().coerceAtLeast(1)
-                val seaDstH = (isoSpriteH * seaOverlapScale).roundToInt().coerceAtLeast(1)
                 for (seaCoord in BoardProjection.seaRingCoords) {
                     val (ux, uy) = seaCoord.toPixel(1.0)
                     val seaCenter = toIso(ux, uy)
+                    val seaPath = buildIsoHexPath(seaCoord, hexSizePx, hexSizePx * 1.012f, center)
                     if (waterSprite != null) {
-                        drawImage(
-                            image = waterSprite,
-                            dstOffset = IntOffset(
-                                (seaCenter.x - seaDstW / 2f).roundToInt(),
-                                (seaCenter.y - seaDstH / 2f).roundToInt()
-                            ),
-                            dstSize = IntSize(seaDstW, seaDstH),
-                            alpha = 0.88f,
-                            filterQuality = FilterQuality.Medium
-                        )
+                        clipPath(seaPath) {
+                            withTransform({
+                                rotate(degrees = viewFacingDeg, pivot = seaCenter)
+                                scale(scaleX = seaScaleX, scaleY = seaScaleY, pivot = seaCenter)
+                            }) {
+                                drawImage(
+                                    image = waterSprite,
+                                    dstOffset = IntOffset(
+                                        (seaCenter.x - baseDstW / 2f).roundToInt(),
+                                        (seaCenter.y - baseDstH / 2f).roundToInt()
+                                    ),
+                                    dstSize = IntSize(baseDstW, baseDstH),
+                                    alpha = 0.88f,
+                                    filterQuality = FilterQuality.Medium
+                                )
+                            }
+                        }
                     } else {
-                        val seaPath = buildIsoHexPath(seaCoord, hexSizePx, hexSizePx * 1.005f, center)
                         drawPath(seaPath, color = Color(0xFF155E7E).copy(alpha = 0.72f))
                     }
                 }
@@ -355,10 +370,7 @@ fun HexBoardCanvas(
                     drawPath(shadowPath, color = Color.Black.copy(alpha = 0.34f))
                 }
 
-                // 2b. Raised 3D cliff bevel + animated terrain tiles + flash/robber highlights
-                val tileOverlapScale = 1.008f
-                val tileDstW = (isoSpriteW * tileOverlapScale).roundToInt().coerceAtLeast(1)
-                val tileDstH = (isoSpriteH * tileOverlapScale).roundToInt().coerceAtLeast(1)
+                // 2b. Raised 3D cliff bevel + rotated animated terrain tiles + flash/robber highlights
                 val flashAlpha = rolledFlash.value
 
                 for (tile in sortedTiles) {
@@ -376,19 +388,28 @@ fun HexBoardCanvas(
                     val tileCenter = toIso(tx, ty)
                     val sprite = animController.tileFrame(tile.type) ?: sprites.tiles[tile.type]
                     if (sprite != null) {
-                        drawImage(
-                            image = sprite,
-                            dstOffset = IntOffset(
-                                (tileCenter.x - tileDstW / 2f).roundToInt(),
-                                (tileCenter.y - tileDstH / 2f).roundToInt()
-                            ),
-                            dstSize = IntSize(tileDstW, tileDstH),
-                            filterQuality = FilterQuality.Medium
-                        )
+                        clipPath(hexPath) {
+                            withTransform({
+                                rotate(degrees = viewFacingDeg, pivot = tileCenter)
+                                scale(scaleX = tileScaleX, scaleY = tileScaleY, pivot = tileCenter)
+                            }) {
+                                drawImage(
+                                    image = sprite,
+                                    dstOffset = IntOffset(
+                                        (tileCenter.x - baseDstW / 2f).roundToInt(),
+                                        (tileCenter.y - baseDstH / 2f).roundToInt()
+                                    ),
+                                    dstSize = IntSize(baseDstW, baseDstH),
+                                    filterQuality = FilterQuality.Medium
+                                )
+                            }
+                        }
                     } else {
                         drawPath(hexPath, color = tileFillColor(tile.type))
                         clipPath(hexPath) {
-                            drawTerrainAccent(tile.type, tileCenter, hexSizePx)
+                            rotate(degrees = viewFacingDeg, pivot = tileCenter) {
+                                drawTerrainAccent(tile.type, tileCenter, hexSizePx)
+                            }
                         }
                     }
 

@@ -153,6 +153,39 @@ object BoardProjection {
         return (x * (-sin(rad)) + y * cos(rad)).toFloat()
     }
 
+    /**
+     * Computes sprite-local `(scaleX, scaleY)` required so a rotated `800×512` isometric hex
+     * sprite completely covers its unrotated isometric hex silhouette on screen at any angle,
+     * with zero distortion (`1.0, 1.0`) at `0°`/`180°` and zero transparent corner gaps.
+     */
+    fun tileSpriteTransformScale(rotationDeg: Float, overlapScale: Float = 1.008f): Pair<Float, Float> {
+        val halfW = 400.0
+        val halfH = 256.0
+        val rad = Math.toRadians(rotationDeg.toDouble())
+        val cosA = cos(rad)
+        val sinA = sin(rad)
+        val stretchV = 1.0 + 0.36 * (sinA * sinA)
+
+        val cornersX = doubleArrayOf(0.0, halfW, halfW, 0.0, -halfW, -halfW)
+        val cornersY = doubleArrayOf(-halfH, -halfH * 0.5, halfH * 0.5, halfH, halfH * 0.5, -halfH * 0.5)
+
+        var maxReq = 1.0
+        for (i in 0 until 6) {
+            val cx = cornersX[i]
+            val cy = cornersY[i]
+            val u = cx * cosA + cy * sinA
+            val v = -cx * sinA + cy * cosA
+            val req1 = abs(u) / halfW
+            val req2 = abs(u) / (2.0 * halfW) + abs(v) / (halfH * stretchV)
+            if (req1 > maxReq) maxReq = req1
+            if (req2 > maxReq) maxReq = req2
+        }
+
+        val sx = (maxReq * overlapScale).toFloat()
+        val sy = (maxReq * stretchV * overlapScale).toFloat()
+        return sx to sy
+    }
+
     fun boardToLocalIso(
         ux: Double,
         uy: Double,
