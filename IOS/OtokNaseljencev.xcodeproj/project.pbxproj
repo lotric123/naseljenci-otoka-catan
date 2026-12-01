@@ -472,7 +472,7 @@
 
 /* Begin XCConfigurationList section */
 		220000000000000000000001 /* Build configuration list for PBXProject "OtokNaseljencev" */ = {
-			isa = XCBuildConfigurationList;
+			isa = XCConfigurationList;
 			buildConfigurations = (
 				660000000000000000000001 /* Debug */,
 				660000000000000000000002 /* Release */,
@@ -481,7 +481,7 @@
 			defaultConfigurationName = Release;
 		};
 		220000000000000000000002 /* Build configuration list for PBXNativeTarget "OtokNaseljencev" */ = {
-			isa = XCBuildConfigurationList;
+			isa = XCConfigurationList;
 			buildConfigurations = (
 				660000000000000000000003 /* Debug */,
 				660000000000000000000004 /* Release */,
@@ -490,7 +490,7 @@
 			defaultConfigurationName = Release;
 		};
 		220000000000000000000003 /* Build configuration list for PBXNativeTarget "OtokNaseljencevTests" */ = {
-			isa = XCBuildConfigurationList;
+			isa = XCConfigurationList;
 			buildConfigurations = (
 				660000000000000000000005 /* Debug */,
 				660000000000000000000006 /* Release */,
